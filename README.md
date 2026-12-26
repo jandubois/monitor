@@ -72,8 +72,7 @@ $ ./probes/disk-space/disk-space --path / --min_free_gb 10
 
 ```bash
 ./monitor install \
-  --push-url https://monitor.example.com \
-  --auth-token $TOKEN
+  --push-url https://monitor.example.com
 ```
 
 This auto-constructs the callback URL from the system hostname and API port. Use `--callback-url` to override if needed.
@@ -85,7 +84,6 @@ This auto-constructs the callback URL from the system hostname and API port. Use
   --name macbook \
   --push-url https://monitor.example.com \
   --callback-url http://macbook.local:8081 \
-  --auth-token $TOKEN \
   --probes-dir ./probes
 ```
 

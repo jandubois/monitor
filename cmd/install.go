@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -18,6 +20,8 @@ import (
 const launchAgentLabel = "com.jandubois.monitor"
 const legacyLaunchAgentLabel = "io.github.jandubois.monitor"
 
+var errNotInstalled = errors.New("service is not installed")
+
 var launchAgentPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -26,32 +30,27 @@ var launchAgentPlist = `<?xml version="1.0" encoding="UTF-8"?>
     <string>{{.Label}}</string>
     <key>ProgramArguments</key>
     <array>
-        <string>{{.Executable}}</string>
+        <string>{{html .Executable}}</string>
         <string>watcher</string>
         <string>--name</string>
-        <string>{{.Name}}</string>
+        <string>{{html .Name}}</string>
         <string>--push-url</string>
-        <string>{{.PushURL}}</string>
+        <string>{{html .PushURL}}</string>
         <string>--callback-url</string>
-        <string>{{.CallbackURL}}</string>
+        <string>{{html .CallbackURL}}</string>
         <string>--api-port</string>
         <string>{{.APIPort}}</string>{{range .Probes}}
         <string>--probe</string>
-        <string>{{.}}</string>{{end}}
+        <string>{{html .}}</string>{{end}}
     </array>
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>AUTH_TOKEN</key>
-        <string>{{.AuthToken}}</string>
-    </dict>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>{{.LogDir}}/monitor.log</string>
+    <string>{{html .LogDir}}/monitor.log</string>
     <key>StandardErrorPath</key>
-    <string>{{.LogDir}}/monitor.log</string>
+    <string>{{html .LogDir}}/monitor.log</string>
 </dict>
 </plist>
 `
@@ -63,7 +62,6 @@ type plistData struct {
 	PushURL     string
 	CallbackURL string
 	APIPort     int
-	AuthToken   string
 	LogDir      string
 	Probes      []string
 }
@@ -74,7 +72,6 @@ type installConfig struct {
 	PushURL     string
 	CallbackURL string
 	APIPort     int
-	AuthToken   string
 	Probes      []string
 }
 
@@ -107,7 +104,6 @@ func init() {
 	installCmd.Flags().String("push-url", "http://localhost:8080", "URL of the web service")
 	installCmd.Flags().Int("api-port", 8081, "Port for watcher API")
 	installCmd.Flags().String("callback-url", "", "Callback URL override (default: http://<hostname>:<api-port>)")
-	installCmd.Flags().String("auth-token", "", "Authentication token (or AUTH_TOKEN env var)")
 	installCmd.Flags().StringSlice("probe", nil, "Additional probe executable path (can be repeated)")
 }
 
@@ -116,13 +112,28 @@ func runInstall(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("install command is only supported on macOS")
 	}
 
-	// With no explicit flags, reinstall using the existing plist's settings
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("failed to get home directory: %w", err)
+	}
+
+	cfg, err := chooseInstallConfig(cmd, homeDir)
+	if err != nil {
+		return err
+	}
+	return installService(homeDir, cfg)
+}
+
+// chooseInstallConfig returns the settings given by the command's flags, with
+// defaults for the rest. Without any flags, it returns the settings of the
+// installed service, if there is one.
+func chooseInstallConfig(cmd *cobra.Command, homeDir string) (*installConfig, error) {
 	if cmd.Flags().NFlag() == 0 {
-		homeDir, err := os.UserHomeDir()
-		if err == nil {
-			if cfg, err := readInstalledConfig(homeDir); err == nil {
-				return installService(cfg)
-			}
+		// Installing replaces the plist. If we can't read it, return the error,
+		// because the defaults would overwrite the user's settings.
+		cfg, err := readInstalledConfig(homeDir)
+		if !errors.Is(err, errNotInstalled) {
+			return cfg, err
 		}
 	}
 
@@ -130,7 +141,6 @@ func runInstall(cmd *cobra.Command, args []string) error {
 	pushURL, _ := cmd.Flags().GetString("push-url")
 	apiPort, _ := cmd.Flags().GetInt("api-port")
 	callbackURL, _ := cmd.Flags().GetString("callback-url")
-	authToken, _ := cmd.Flags().GetString("auth-token")
 	probes, _ := cmd.Flags().GetStringSlice("probe")
 
 	// Default name to short hostname (without domain)
@@ -143,25 +153,16 @@ func runInstall(cmd *cobra.Command, args []string) error {
 		callbackURL = fmt.Sprintf("http://%s:%d", getFullHostname(), apiPort)
 	}
 
-	// Allow auth token from environment
-	if authToken == "" {
-		authToken = os.Getenv("AUTH_TOKEN")
-	}
-	if authToken == "" {
-		return fmt.Errorf("auth token required (use --auth-token or AUTH_TOKEN env var)")
-	}
-
-	return installService(&installConfig{
+	return &installConfig{
 		Name:        name,
 		PushURL:     pushURL,
 		CallbackURL: callbackURL,
 		APIPort:     apiPort,
-		AuthToken:   authToken,
 		Probes:      probes,
-	})
+	}, nil
 }
 
-func installService(cfg *installConfig) error {
+func installService(homeDir string, cfg *installConfig) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("failed to get executable path: %w", err)
@@ -169,11 +170,6 @@ func installService(cfg *installConfig) error {
 	executable, err = filepath.EvalSymlinks(executable)
 	if err != nil {
 		return fmt.Errorf("failed to resolve executable path: %w", err)
-	}
-
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("failed to get home directory: %w", err)
 	}
 
 	launchAgentsDir := filepath.Join(homeDir, "Library", "LaunchAgents")
@@ -191,31 +187,17 @@ func installService(cfg *installConfig) error {
 	removeLaunchAgent(homeDir, legacyLaunchAgentLabel)
 	removeLaunchAgent(homeDir, launchAgentLabel)
 
-	data := plistData{
+	if err := writePlist(plistPath, plistData{
 		Label:       launchAgentLabel,
 		Executable:  executable,
 		Name:        cfg.Name,
 		PushURL:     cfg.PushURL,
 		CallbackURL: cfg.CallbackURL,
 		APIPort:     cfg.APIPort,
-		AuthToken:   cfg.AuthToken,
 		LogDir:      logDir,
 		Probes:      cfg.Probes,
-	}
-
-	tmpl, err := template.New("plist").Parse(launchAgentPlist)
-	if err != nil {
-		return fmt.Errorf("failed to parse plist template: %w", err)
-	}
-
-	f, err := os.Create(plistPath)
-	if err != nil {
-		return fmt.Errorf("failed to create plist file: %w", err)
-	}
-	defer f.Close()
-
-	if err := tmpl.Execute(f, data); err != nil {
-		return fmt.Errorf("failed to write plist: %w", err)
+	}); err != nil {
+		return err
 	}
 
 	if err := exec.Command("launchctl", "load", plistPath).Run(); err != nil {
@@ -228,6 +210,25 @@ func installService(cfg *installConfig) error {
 	return nil
 }
 
+// writePlist writes the LaunchAgent plist for data to path.
+func writePlist(path string, data plistData) error {
+	tmpl, err := template.New("plist").Parse(launchAgentPlist)
+	if err != nil {
+		return fmt.Errorf("failed to parse plist template: %w", err)
+	}
+
+	f, err := os.Create(path)
+	if err != nil {
+		return fmt.Errorf("failed to create plist file: %w", err)
+	}
+	defer f.Close()
+
+	if err := tmpl.Execute(f, data); err != nil {
+		return fmt.Errorf("failed to write plist: %w", err)
+	}
+	return nil
+}
+
 // readInstalledConfig extracts settings from an existing LaunchAgent plist.
 func readInstalledConfig(homeDir string) (*installConfig, error) {
 	agentsDir := filepath.Join(homeDir, "Library", "LaunchAgents")
@@ -236,13 +237,17 @@ func readInstalledConfig(homeDir string) (*installConfig, error) {
 	var plistPath string
 	for _, label := range []string{launchAgentLabel, legacyLaunchAgentLabel} {
 		p := filepath.Join(agentsDir, label+".plist")
-		if _, err := os.Stat(p); err == nil {
+		_, err := os.Stat(p)
+		if err == nil {
 			plistPath = p
 			break
 		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("failed to check for plist: %w", err)
+		}
 	}
 	if plistPath == "" {
-		return nil, fmt.Errorf("service is not installed")
+		return nil, errNotInstalled
 	}
 
 	out, err := exec.Command("plutil", "-convert", "json", "-o", "-", plistPath).Output()
@@ -251,16 +256,13 @@ func readInstalledConfig(homeDir string) (*installConfig, error) {
 	}
 
 	var contents struct {
-		ProgramArguments     []string          `json:"ProgramArguments"`
-		EnvironmentVariables map[string]string `json:"EnvironmentVariables"`
+		ProgramArguments []string `json:"ProgramArguments"`
 	}
 	if err := json.Unmarshal(out, &contents); err != nil {
 		return nil, fmt.Errorf("failed to parse plist %s: %w", plistPath, err)
 	}
 
-	cfg := &installConfig{
-		AuthToken: contents.EnvironmentVariables["AUTH_TOKEN"],
-	}
+	cfg := &installConfig{}
 
 	// Parse flag pairs from ProgramArguments (skip executable and "watcher")
 	progArgs := contents.ProgramArguments
@@ -281,9 +283,8 @@ func readInstalledConfig(homeDir string) (*installConfig, error) {
 			cfg.Probes = append(cfg.Probes, progArgs[i+1])
 		}
 	}
-
-	if cfg.AuthToken == "" {
-		return nil, fmt.Errorf("no AUTH_TOKEN found in existing plist")
+	if cfg.PushURL == "" {
+		return nil, fmt.Errorf("no --push-url in plist %s", plistPath)
 	}
 
 	return cfg, nil
@@ -303,7 +304,7 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 	removedCurrent := removeLaunchAgent(homeDir, launchAgentLabel)
 
 	if !removedLegacy && !removedCurrent {
-		return fmt.Errorf("service is not installed")
+		return errNotInstalled
 	}
 	return nil
 }

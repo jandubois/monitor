@@ -419,8 +419,7 @@ services:
 ```bash
 # Install as LaunchAgent
 ./monitor install \
-  --push-url https://monitor.example.com \
-  --auth-token $TOKEN
+  --push-url https://monitor.example.com
 
 # Or run manually
 ./monitor watcher \
