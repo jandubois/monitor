@@ -21,7 +21,6 @@ function formatDate(dateStr: string): string {
 
 export function ProbeDetail({ config: initialConfig, onBack, onConfigUpdated }: ProbeDetailProps) {
   const [showEditForm, setShowEditForm] = useState(false);
-  const [config, setConfig] = useState(initialConfig);
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -33,6 +32,14 @@ export function ProbeDetail({ config: initialConfig, onBack, onConfigUpdated }: 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onBack, showEditForm]);
+
+  const { data: config, refetch: refetchConfig } = useQuery({
+    queryKey: ['probeConfig', initialConfig.id],
+    queryFn: () => api.getProbeConfig(initialConfig.id),
+    initialData: initialConfig,
+    gcTime: 0, // Otherwise a reopened page starts with the old probe instead of initialData.
+    refetchInterval: 30000,
+  });
 
   const { data: results, isLoading } = useQuery({
     queryKey: ['probeResults', config.id],
@@ -53,9 +60,8 @@ export function ProbeDetail({ config: initialConfig, onBack, onConfigUpdated }: 
   });
 
   const refreshConfig = async () => {
-    const updatedConfig = await api.getProbeConfig(config.id);
-    setConfig(updatedConfig);
-    onConfigUpdated?.(updatedConfig);
+    const { data: updatedConfig } = await refetchConfig({ throwOnError: true });
+    if (updatedConfig) onConfigUpdated?.(updatedConfig);
     queryClient.invalidateQueries({ queryKey: ['probeConfigs'] });
   };
 
