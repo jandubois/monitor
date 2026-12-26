@@ -2,11 +2,12 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,55 +17,29 @@ import (
 	"github.com/jandubois/monitor/internal/db"
 )
 
-// testServer creates a test server with a real database connection.
-// Returns nil if TEST_DATABASE_PATH is not set.
-func testServer(t *testing.T) (*Server, func()) {
+// testServer returns a server backed by its own empty database.
+func testServer(t *testing.T) *Server {
 	t.Helper()
 
-	dbPath := os.Getenv("TEST_DATABASE_PATH")
-	if dbPath == "" {
-		t.Skip("TEST_DATABASE_PATH not set, skipping integration test")
-		return nil, nil
-	}
-
-	// Run migrations first
+	dbPath := filepath.Join(t.TempDir(), "monitor.db")
 	if err := db.RunMigrations(dbPath); err != nil {
-		t.Skipf("failed to run migrations: %v", err)
-		return nil, nil
+		t.Fatalf("failed to run migrations: %v", err)
 	}
 
-	ctx := context.Background()
-	database, err := db.Connect(ctx, dbPath)
+	database, err := db.Connect(context.Background(), dbPath)
 	if err != nil {
-		t.Skipf("failed to connect to test database: %v", err)
-		return nil, nil
+		t.Fatalf("failed to connect to test database: %v", err)
 	}
+	t.Cleanup(func() { database.Close() })
 
-	cfg := &config.WebConfig{
-		Port:      0, // Not used in tests
+	server, err := NewServer(database, &config.WebConfig{
 		AuthToken: "test-token",
 		Name:      "test-server",
-	}
-
-	server, err := NewServer(database, cfg)
+	})
 	if err != nil {
-		database.Close()
 		t.Fatalf("failed to create server: %v", err)
 	}
-
-	cleanup := func() {
-		// Clean up test data
-		_, _ = database.DB().ExecContext(ctx, "DELETE FROM probe_results")
-		_, _ = database.DB().ExecContext(ctx, "DELETE FROM probe_configs")
-		_, _ = database.DB().ExecContext(ctx, "DELETE FROM watcher_probe_types")
-		_, _ = database.DB().ExecContext(ctx, "DELETE FROM probe_types")
-		_, _ = database.DB().ExecContext(ctx, "DELETE FROM watcher_events")
-		_, _ = database.DB().ExecContext(ctx, "DELETE FROM watchers")
-		_, _ = database.DB().ExecContext(ctx, "DELETE FROM notification_channels")
-		database.Close()
-	}
-
-	return server, cleanup
+	return server
 }
 
 func TestHandleHealth(t *testing.T) {
@@ -98,11 +73,7 @@ func TestHandleHealth(t *testing.T) {
 }
 
 func TestHandleStatus(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	req := httptest.NewRequest("GET", "/api/status", nil)
 	w := httptest.NewRecorder()
@@ -132,11 +103,7 @@ func TestHandleStatus(t *testing.T) {
 }
 
 func TestHandleListProbeTypes(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	req := httptest.NewRequest("GET", "/api/probe-types", nil)
 	w := httptest.NewRecorder()
@@ -157,11 +124,7 @@ func TestHandleListProbeTypes(t *testing.T) {
 }
 
 func TestHandleListProbeConfigs(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	req := httptest.NewRequest("GET", "/api/probe-configs", nil)
 	w := httptest.NewRecorder()
@@ -174,11 +137,7 @@ func TestHandleListProbeConfigs(t *testing.T) {
 }
 
 func TestHandleListWatchers(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	req := httptest.NewRequest("GET", "/api/watchers", nil)
 	w := httptest.NewRecorder()
@@ -248,11 +207,7 @@ func TestRequireAuth(t *testing.T) {
 }
 
 func TestRequireWatcherAuth(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	ctx := context.Background()
 
@@ -332,11 +287,7 @@ func TestRequireWatcherAuth(t *testing.T) {
 }
 
 func TestHandleResultStats(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	req := httptest.NewRequest("GET", "/api/results/stats", nil)
 	w := httptest.NewRecorder()
@@ -362,11 +313,7 @@ func TestHandleResultStats(t *testing.T) {
 }
 
 func TestHandleListNotificationChannels(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	req := httptest.NewRequest("GET", "/api/notification-channels", nil)
 	w := httptest.NewRecorder()
@@ -379,11 +326,7 @@ func TestHandleListNotificationChannels(t *testing.T) {
 }
 
 func TestHandleCreateAndDeleteNotificationChannel(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	// Create a notification channel
 	createBody := `{"name":"test-channel","type":"webhook","config":{"url":"https://example.com/webhook"}}`
@@ -422,11 +365,7 @@ func TestHandleCreateAndDeleteNotificationChannel(t *testing.T) {
 // TestProbeVersionUpgrade verifies that probe configs continue working
 // when a watcher upgrades to a newer probe version.
 func TestProbeVersionUpgrade(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	ctx := context.Background()
 
@@ -579,11 +518,7 @@ func TestProbeVersionUpgrade(t *testing.T) {
 // TestWatcherEventRegistered verifies that a 'registered' event is created
 // when a new watcher registers.
 func TestWatcherEventRegistered(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	// Register a new watcher
 	registerBody := `{
@@ -650,11 +585,7 @@ func TestWatcherEventRegistered(t *testing.T) {
 // TestWatcherEventProbeVersionUpgrade verifies that a 'probe_version_upgrade'
 // event is created when a probe version increases.
 func TestWatcherEventProbeVersionUpgrade(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	// Step 1: Register watcher with probe v1.0.0
 	registerBody := `{
@@ -742,11 +673,7 @@ func TestWatcherEventProbeVersionUpgrade(t *testing.T) {
 // TestWatcherEventProbeVersionDowngrade verifies that a 'probe_version_downgrade'
 // event is created when a probe version decreases.
 func TestWatcherEventProbeVersionDowngrade(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	// Step 1: Register watcher with probe v2.0.0
 	registerBody := `{
@@ -827,11 +754,7 @@ func TestWatcherEventProbeVersionDowngrade(t *testing.T) {
 
 // TestWatcherEventAcknowledge verifies that events can be acknowledged.
 func TestWatcherEventAcknowledge(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	// Register a watcher to create a 'registered' event
 	registerBody := `{
@@ -913,11 +836,7 @@ func TestWatcherEventAcknowledge(t *testing.T) {
 // TestOrphanedProbeConfig verifies that a probe config is marked as orphaned
 // when no watcher provides a probe with the same name.
 func TestOrphanedProbeConfig(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	ctx := server.db.DB()
 
@@ -1028,11 +947,7 @@ func TestOrphanedProbeConfig(t *testing.T) {
 // TestOrphanedProbeNotDeliveredToWatcher verifies that an orphaned probe config
 // is not delivered to the watcher when it polls for configs.
 func TestOrphanedProbeNotDeliveredToWatcher(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	ctx := context.Background()
 
@@ -1181,19 +1096,15 @@ func TestOrphanedProbeNotDeliveredToWatcher(t *testing.T) {
 // 3. Approve watcher (should auto-acknowledge token_changed events and update last_seen_at)
 // 4. Verify events are acknowledged and watcher is healthy
 func TestWatcherApprovalFlow(t *testing.T) {
-	server, cleanup := testServer(t)
-	if server == nil {
-		return
-	}
-	defer cleanup()
+	server := testServer(t)
 
 	ctx := context.Background()
 
-	// Create a mock watcher health endpoint
+	// To pass registration, a watcher's health endpoint must return the hash of its token
+	token := "token-v1"
 	mockWatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {
-			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"status":"ok"}`))
+			_, _ = fmt.Fprintf(w, `{"status":"ok","token_hash":"%x"}`, sha256.Sum256([]byte(token)))
 		} else {
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -1204,10 +1115,10 @@ func TestWatcherApprovalFlow(t *testing.T) {
 	registerBody := fmt.Sprintf(`{
 		"name": "approval-test-watcher",
 		"version": "1.0.0",
-		"token": "token-v1",
+		"token": %q,
 		"callback_url": %q,
 		"probe_types": []
-	}`, mockWatcher.URL)
+	}`, token, mockWatcher.URL)
 	req := httptest.NewRequest("POST", "/api/push/register", strings.NewReader(registerBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -1223,13 +1134,14 @@ func TestWatcherApprovalFlow(t *testing.T) {
 	watcherID := int(regResp["watcher_id"].(float64))
 
 	// Re-register with a different token to trigger token_changed event
+	token = "token-v2"
 	registerBody = fmt.Sprintf(`{
 		"name": "approval-test-watcher",
 		"version": "1.0.0",
-		"token": "token-v2",
+		"token": %q,
 		"callback_url": %q,
 		"probe_types": []
-	}`, mockWatcher.URL)
+	}`, token, mockWatcher.URL)
 	req = httptest.NewRequest("POST", "/api/push/register", strings.NewReader(registerBody))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
