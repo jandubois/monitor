@@ -1399,6 +1399,8 @@ func (s *Server) handleCreateNotificationChannel(w http.ResponseWriter, r *http.
 		return
 	}
 
+	s.loadNotificationChannels(ctx)
+
 	id, _ := result.LastInsertId()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -1438,6 +1440,8 @@ func (s *Server) handleUpdateNotificationChannel(w http.ResponseWriter, r *http.
 		return
 	}
 
+	s.loadNotificationChannels(ctx)
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1450,6 +1454,8 @@ func (s *Server) handleDeleteNotificationChannel(w http.ResponseWriter, r *http.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+
+	s.loadNotificationChannels(ctx)
 
 	w.WriteHeader(http.StatusNoContent)
 }

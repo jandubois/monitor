@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,6 +18,8 @@ const notificationTestTimeout = 5 * time.Second
 // notifications to a fake ntfy server.
 type notificationTest struct {
 	api      *httptest.Server
+	ntfyURL  string
+	db       *sql.DB
 	received chan string // title of each notification
 }
 
@@ -26,10 +29,15 @@ func newNotificationTest(t *testing.T) *notificationTest {
 	received := make(chan string, 10)
 	ntfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var msg struct {
+			Topic string `json:"topic"`
 			Title string `json:"title"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
 			t.Errorf("decode notification: %v", err)
+		}
+		// ntfy parses JSON only at its root URL.
+		if r.URL.Path != "/" || msg.Topic != "t" {
+			t.Errorf("expected topic 't' at '/', got topic %q at %q", msg.Topic, r.URL.Path)
 		}
 		// Give the API request time to finish. If that cancels the
 		// notification, don't count it as received.
@@ -57,7 +65,7 @@ func newNotificationTest(t *testing.T) *notificationTest {
 
 	api := httptest.NewServer(server.routes())
 	t.Cleanup(api.Close)
-	return &notificationTest{api: api, received: received}
+	return &notificationTest{api: api, ntfyURL: ntfy.URL, db: server.db.DB(), received: received}
 }
 
 // pushResult reports a probe result executed the given number of minutes after a fixed start time.
@@ -159,4 +167,39 @@ func TestProbeConfigAttentionCount(t *testing.T) {
 			t.Errorf("status %s, metrics %s: expected attention_count %v, got %v", tt.status, tt.metrics, tt.want, got)
 		}
 	}
+}
+
+func TestNotificationChannelChangesApplyWithoutRestart(t *testing.T) {
+	n := newNotificationTest(t)
+	saveChannel := func(method, path string, enabled bool) {
+		t.Helper()
+		body := fmt.Sprintf(`{"name": "n", "type": "ntfy", "config": {"server_url": %q, "topic": "t"}, "enabled": %t}`, n.ntfyURL, enabled)
+		req, err := http.NewRequest(method, n.api.URL+"/api/notification-channels"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer test-token")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			t.Fatalf("%s channel: status %d", method, resp.StatusCode)
+		}
+	}
+
+	// Channel 2 doesn't exist yet. The POST request below creates it.
+	if _, err := n.db.Exec(`UPDATE probe_configs SET notification_channels = '[2]'`); err != nil {
+		t.Fatal(err)
+	}
+	saveChannel("POST", "", true)
+	n.pushResult(t, 0, "critical", "null")
+	n.expectNotification(t, "[critical] Probe")
+
+	saveChannel("PUT", "/2", false)
+	n.pushResult(t, 1, "warning", "null")
+	saveChannel("PUT", "/2", true)
+	n.pushResult(t, 2, "ok", "null")
+	n.expectNotification(t, "[ok] Probe")
 }

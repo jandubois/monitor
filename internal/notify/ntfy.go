@@ -46,9 +46,8 @@ func (n *NtfyChannel) Type() string {
 
 // Send sends a notification via ntfy.
 func (n *NtfyChannel) Send(ctx context.Context, msg *Message) error {
-	url := fmt.Sprintf("%s/%s", n.ServerURL, n.Topic)
-
 	payload := map[string]any{
+		"topic":   n.Topic,
 		"title":   msg.Title,
 		"message": msg.Body,
 	}
@@ -73,7 +72,7 @@ func (n *NtfyChannel) Send(ctx context.Context, msg *Message) error {
 		return fmt.Errorf("marshal payload: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.ServerURL+"/", bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}

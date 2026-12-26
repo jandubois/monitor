@@ -38,10 +38,7 @@ func NewServer(database *db.DB, cfg *config.WebConfig) (*Server, error) {
 
 // Run starts the web server.
 func (s *Server) Run(ctx context.Context) error {
-	// Load notification channels
-	if err := s.dispatcher.LoadChannels(ctx); err != nil {
-		slog.Error("failed to load notification channels", "error", err)
-	}
+	s.loadNotificationChannels(ctx)
 
 	// Start background watcher connection monitor
 	if s.config.ConnectionThreshold > 0 {
@@ -65,6 +62,13 @@ func (s *Server) Run(ctx context.Context) error {
 		return s.server.Shutdown(shutdownCtx)
 	case err := <-errCh:
 		return err
+	}
+}
+
+// loadNotificationChannels loads the enabled channels from the database into the dispatcher.
+func (s *Server) loadNotificationChannels(ctx context.Context) {
+	if err := s.dispatcher.LoadChannels(ctx); err != nil {
+		slog.Error("failed to load notification channels", "error", err)
 	}
 }
 

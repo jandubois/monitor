@@ -145,7 +145,7 @@ probe_results (
 notification_channels (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    type TEXT NOT NULL,                -- 'pushover', 'ntfy', 'email'
+    type TEXT NOT NULL,                -- 'pushover', 'ntfy'
     config TEXT,                       -- JSON
     enabled INTEGER DEFAULT 1
 )
@@ -336,7 +336,7 @@ Watcher endpoints use per-watcher token authentication.
 
 ## Notifications
 
-**Supported channels:** Pushover, ntfy, email (SMTP)
+**Supported channels:** Pushover, ntfy
 
 **Triggers:**
 - Status change (ok→warning, ok→critical, etc.)

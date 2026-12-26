@@ -20,3 +20,9 @@ func TestFormatStatusChangeToAttentionIsRecovery(t *testing.T) {
 		t.Errorf("expected tags %v, got %v", want, msg.Tags)
 	}
 }
+
+func TestUnsupportedChannelTypeIsAnError(t *testing.T) {
+	if _, err := NewDispatcher(nil).createChannel("email", []byte(`{}`)); err == nil {
+		t.Error("expected an error for channel type email")
+	}
+}

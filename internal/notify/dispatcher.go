@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"sync"
 
@@ -79,7 +80,7 @@ func (d *Dispatcher) createChannel(channelType string, configJSON []byte) (Chann
 		}
 		return NewPushoverChannel(cfg), nil
 	default:
-		return nil, nil
+		return nil, errors.New("unsupported channel type")
 	}
 }
 
