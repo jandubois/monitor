@@ -115,7 +115,7 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 		}
 
 		s.configs[cfg.ID] = probeConfig
-		s.scheduleProbe(ctx, probeConfig)
+		s.scheduleProbe(ctx, probeConfig, s.calculateNextRun(probeConfig))
 	}
 
 	// Remove configs that are no longer assigned to us
@@ -163,19 +163,24 @@ func (s *Scheduler) TriggerImmediate(ctx context.Context, configIDStr string) er
 	return nil
 }
 
-func (s *Scheduler) scheduleProbe(ctx context.Context, cfg *ProbeConfig) {
-	delay := s.calculateNextRun(cfg)
+func (s *Scheduler) scheduleProbe(ctx context.Context, cfg *ProbeConfig, delay time.Duration) {
 	slog.Debug("scheduling probe", "name", cfg.Name, "delay", delay)
 
 	timer := time.AfterFunc(delay, func() {
 		if err := s.executor.Execute(ctx, cfg); err != nil {
 			slog.Error("probe execution failed", "name", cfg.Name, "error", err)
 		}
-		// Reschedule with interval (next_run_at will be updated via web service)
 		s.mu.Lock()
-		cfg.NextRunAt = nil // Clear next_run_at, will be recalculated based on interval
-		s.scheduleProbe(ctx, cfg)
-		s.mu.Unlock()
+		defer s.mu.Unlock()
+		// Reload may have replaced or removed cfg while the probe ran. A
+		// replacement already has its own timer, and a second one would run the
+		// probe twice. A removed probe must not run again.
+		if s.configs[cfg.ID] == cfg {
+			// If the web service received the result, the next Reload sees a new
+			// next_run_at and replaces this timer. Otherwise the probe runs again
+			// after its interval.
+			s.scheduleProbe(ctx, cfg, cfg.Interval)
+		}
 	})
 
 	s.timers[cfg.ID] = timer
@@ -212,13 +217,8 @@ func (s *Scheduler) configChanged(old, new *ProbeConfig) bool {
 	if !reflect.DeepEqual(old.Arguments, new.Arguments) {
 		return true
 	}
-	// Check if next_run_at changed and is in the past (immediate run requested)
-	if new.NextRunAt != nil && (old.NextRunAt == nil || !new.NextRunAt.Equal(*old.NextRunAt)) {
-		if time.Until(*new.NextRunAt) <= 0 {
-			return true
-		}
-	}
-	return false
+	// next_run_at moves after each result, and when a user requests a run.
+	return new.NextRunAt != nil && (old.NextRunAt == nil || !new.NextRunAt.Equal(*old.NextRunAt))
 }
 
 func (s *Scheduler) stopAllTimers() {
