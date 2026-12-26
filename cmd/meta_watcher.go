@@ -449,14 +449,6 @@ func (mw *metaWatcher) evaluateWatcher(w watcherInfo, events []watcherEvent) (st
 			fmt.Sprintf("Watcher '%s' last seen %s ago (threshold: %s)", w.Name, lastSeenAgo.Round(time.Second), mw.threshold)
 	}
 
-	// Check for connection_lost events
-	for _, e := range events {
-		if e.EventType == "connection_lost" && !e.Acknowledged {
-			return "critical", "Connection lost",
-				fmt.Sprintf("Watcher '%s' has unacknowledged connection_lost event: %s", w.Name, e.Summary)
-		}
-	}
-
 	// Check for warning events
 	var warnings []string
 	for _, e := range events {

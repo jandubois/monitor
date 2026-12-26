@@ -195,10 +195,10 @@ monitor meta-watcher \
    - Query `/api/watchers` for current state
    - Query `/api/watcher-events?unacknowledged=true` for recent events
    - For each watcher, generate a probe result:
-     - Status: `ok` if healthy, `critical` if connection_lost, `warning` if has warning events
+     - Status: `ok` if healthy, `critical` if the last heartbeat is older than the threshold, `warning` if has warning events
      - Summary: "Healthy" or description of issue
      - Message: Full details including recent events
-     - Metrics: `last_seen_seconds_ago`, `event_count`
+     - Metrics: `last_seen_seconds_ago`, `unacknowledged_events`
 
 3. **On watcher list change:**
    - Create probe config for new watchers
