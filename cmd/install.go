@@ -20,6 +20,8 @@ import (
 const launchAgentLabel = "com.jandubois.monitor"
 const legacyLaunchAgentLabel = "io.github.jandubois.monitor"
 
+const defaultAPIPort = 8081
+
 var errNotInstalled = errors.New("service is not installed")
 
 var launchAgentPlist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -102,7 +104,7 @@ func init() {
 
 	installCmd.Flags().String("name", "", "Unique watcher name (defaults to hostname)")
 	installCmd.Flags().String("push-url", "http://localhost:8080", "URL of the web service")
-	installCmd.Flags().Int("api-port", 8081, "Port for watcher API")
+	installCmd.Flags().Int("api-port", defaultAPIPort, "Port for watcher API")
 	installCmd.Flags().String("callback-url", "", "Callback URL override (default: http://<hostname>:<api-port>)")
 	installCmd.Flags().StringSlice("probe", nil, "Additional probe executable path (can be repeated)")
 }
@@ -262,7 +264,8 @@ func readInstalledConfig(homeDir string) (*installConfig, error) {
 		return nil, fmt.Errorf("failed to parse plist %s: %w", plistPath, err)
 	}
 
-	cfg := &installConfig{}
+	// monitor v0.2 and earlier wrote plists without --api-port.
+	cfg := &installConfig{APIPort: defaultAPIPort}
 
 	// Parse flag pairs from ProgramArguments (skip executable and "watcher")
 	progArgs := contents.ProgramArguments

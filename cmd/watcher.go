@@ -33,7 +33,7 @@ func init() {
 	watcherCmd.Flags().String("probes-dir", "./probes", "Directory containing probe executables")
 	watcherCmd.Flags().StringSlice("probe", nil, "Additional probe executable path (can be repeated)")
 	watcherCmd.Flags().Int("max-concurrent", 10, "Maximum concurrent probe executions")
-	watcherCmd.Flags().Int("api-port", 8081, "Port for local watcher API (health check, reload)")
+	watcherCmd.Flags().Int("api-port", defaultAPIPort, "Port for local watcher API (health check, reload)")
 }
 
 func runWatcher(cmd *cobra.Command, args []string) error {

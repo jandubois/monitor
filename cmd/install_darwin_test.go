@@ -52,6 +52,23 @@ func TestReadInstalledConfig(t *testing.T) {
 	}
 }
 
+func TestReadInstalledConfigWithoutAPIPort(t *testing.T) {
+	homeDir := t.TempDir()
+	plist := `<plist version="1.0"><dict><key>ProgramArguments</key><array>
+		<string>monitor</string><string>watcher</string><string>--push-url</string><string>http://nas:8080</string>
+	</array></dict></plist>`
+	if err := os.WriteFile(installedPlistPath(t, homeDir), []byte(plist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readInstalledConfig(homeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.APIPort != 8081 {
+		t.Errorf("got API port %d, want the default 8081", cfg.APIPort)
+	}
+}
+
 func TestReadInstalledConfigWithoutPushURL(t *testing.T) {
 	homeDir := t.TempDir()
 	if err := os.WriteFile(installedPlistPath(t, homeDir), []byte(`<plist version="1.0"><dict/></plist>`), 0o644); err != nil {
