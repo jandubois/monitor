@@ -49,9 +49,14 @@ func insertIncidents(ctx context.Context, tx *sql.Tx, configID int, incidents []
 	return nil
 }
 
+// querier is a *sql.DB or a *sql.Tx.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // queryIncidents returns the incidents selected by the given SQL clauses.
-func (s *Server) queryIncidents(ctx context.Context, clauses string, args ...any) ([]Incident, error) {
-	rows, err := s.db.DB().QueryContext(ctx, `
+func queryIncidents(ctx context.Context, q querier, clauses string, args ...any) ([]Incident, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, probe_config_id, key, summary, COALESCE(url, ''), first_seen_at, acknowledged_at
 		FROM incidents `+clauses, args...)
 	if err != nil {
@@ -80,7 +85,7 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.Atoi(r.PathValue("id"))
 
-	incidents, err := s.queryIncidents(ctx, `WHERE probe_config_id = ? ORDER BY id DESC LIMIT 100`, id)
+	incidents, err := queryIncidents(ctx, s.db.DB(), `WHERE probe_config_id = ? ORDER BY id DESC LIMIT 100`, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

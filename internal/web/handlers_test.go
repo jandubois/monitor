@@ -136,6 +136,54 @@ func TestHandleListProbeConfigs(t *testing.T) {
 	}
 }
 
+func TestEmptyLists(t *testing.T) {
+	handler := testServer(t).routes()
+	for _, path := range []string{
+		"/api/watchers", "/api/watchers/1/events", "/api/watcher-events", "/api/probe-types", "/api/probe-configs",
+		"/api/probe-configs/1/incidents", "/api/results", "/api/results/1", "/api/notification-channels",
+	} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer test-token")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if body := strings.TrimSpace(w.Body.String()); body != "[]" {
+			t.Errorf("%s: expected an empty list, got %s", path, body)
+		}
+	}
+}
+
+func TestEmptyListsInsideObjects(t *testing.T) {
+	a := newAPITest(t)
+	a.exec(t, `UPDATE probe_configs SET watcher_id = NULL`)
+	if _, body := a.request(t, "GET", "/api/watchers/1", "test-token", ""); !strings.Contains(body, `"probe_types":[]`) {
+		t.Errorf("expected an empty list of probe types, got %s", body)
+	}
+	a.exec(t, `DELETE FROM watchers`)
+	if _, body := a.request(t, "GET", "/api/status", "test-token", ""); !strings.Contains(body, `"watchers":[]`) {
+		t.Errorf("expected an empty list of watchers, got %s", body)
+	}
+}
+
+func TestProbeConfigTimeout(t *testing.T) {
+	a := newAPITest(t)
+	for _, tt := range []struct {
+		method, path string
+		id, success  int
+	}{
+		{"PUT", "/api/probe-configs/1", 1, http.StatusNoContent},
+		{"POST", "/api/probe-configs", 3, http.StatusCreated},
+	} {
+		body := `{"probe_type_id": 1, "watcher_id": 1, "name": "P", "interval": "1h", "timeout_seconds": %d}`
+		a.expectStatus(t, tt.success, tt.method, tt.path, fmt.Sprintf(body, 0))
+		if got := a.probeConfig(t, tt.id)["timeout_seconds"]; got != 60.0 {
+			t.Errorf("%s: expected a timeout of 60, got %v", tt.method, got)
+		}
+		if got, _ := a.request(t, tt.method, tt.path, "test-token", fmt.Sprintf(body, -1)); got != http.StatusBadRequest {
+			t.Errorf("%s with a negative timeout: expected status 400, got %d", tt.method, got)
+		}
+	}
+}
+
 func TestHandleListWatchers(t *testing.T) {
 	server := testServer(t)
 

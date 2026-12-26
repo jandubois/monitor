@@ -34,7 +34,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	var watchers []map[string]any
+	watchers := []map[string]any{}
 	allHealthy := true
 	for rows.Next() {
 		var name string
@@ -123,7 +123,7 @@ func (s *Server) handleListProbeTypes(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = rows.Close() }()
 
-	var probeTypes []map[string]any
+	probeTypes := []map[string]any{}
 	for rows.Next() {
 		var id int
 		var name, version string
@@ -223,7 +223,7 @@ func (s *Server) handleListWatchers(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	var watchers []map[string]any
+	watchers := []map[string]any{}
 	for rows.Next() {
 		var id int
 		var name string
@@ -299,7 +299,7 @@ func (s *Server) handleGetWatcher(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ptRows.Close()
 
-	var probeTypes []map[string]any
+	probeTypes := []map[string]any{}
 	for ptRows.Next() {
 		var ptID int
 		var ptName, ptVersion, execPath string
@@ -495,7 +495,15 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 // queryProbeConfigs returns the probe configs selected by the given SQL clauses,
 // each with its last result, computed status, and open incidents.
 func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...any) ([]map[string]any, error) {
-	incidents, err := s.queryIncidents(ctx, `WHERE acknowledged_at IS NULL ORDER BY id DESC`)
+	// Without the transaction, a result that arrives between the queries would mix
+	// the old incidents with the new status.
+	tx, err := s.db.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	incidents, err := queryIncidents(ctx, tx, `WHERE acknowledged_at IS NULL ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -505,7 +513,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 	}
 
 	// Use a subquery instead of LATERAL JOIN for SQLite compatibility
-	rows, err := s.db.DB().QueryContext(ctx, `
+	rows, err := tx.QueryContext(ctx, `
 		SELECT pc.id, pc.probe_type_id, pt.name as probe_type_name, pc.name, pc.enabled,
 		       pc.arguments, pc.interval, pc.timeout_seconds, pc.notification_channels,
 		       pc.watcher_id, w.name as watcher_name, pc.next_run_at, pc.group_path, pc.keywords,
@@ -531,7 +539,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 	defer rows.Close()
 
 	now := time.Now()
-	var configs []map[string]any
+	configs := []map[string]any{}
 	for rows.Next() {
 		var id, probeTypeID, timeoutSeconds int
 		var probeTypeName, name, interval string
@@ -650,6 +658,18 @@ func attentionCount(metrics db.JSONMap) int {
 	return 1
 }
 
+// timeoutOrDefault returns the timeout to store for a probe config, or an error
+// if it is negative. A timeout of 0 becomes 60 seconds.
+func timeoutOrDefault(seconds int) (int, error) {
+	if seconds < 0 {
+		return 0, errors.New("timeout_seconds must not be negative")
+	}
+	if seconds == 0 {
+		return 60, nil
+	}
+	return seconds, nil
+}
+
 func (s *Server) handleCreateProbeConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -670,8 +690,10 @@ func (s *Server) handleCreateProbeConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if req.TimeoutSeconds == 0 {
-		req.TimeoutSeconds = 60
+	timeoutSeconds, err := timeoutOrDefault(req.TimeoutSeconds)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
 	enabledInt := 0
@@ -686,7 +708,7 @@ func (s *Server) handleCreateProbeConfig(w http.ResponseWriter, r *http.Request)
 	result, err := s.db.DB().ExecContext(ctx, `
 		INSERT INTO probe_configs (probe_type_id, watcher_id, name, enabled, arguments, interval, timeout_seconds, notification_channels, group_path, keywords)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, req.ProbeTypeID, req.WatcherID, req.Name, enabledInt, string(argumentsJSON), req.Interval, req.TimeoutSeconds, string(notificationChannelsJSON), req.GroupPath, string(keywordsJSON))
+	`, req.ProbeTypeID, req.WatcherID, req.Name, enabledInt, string(argumentsJSON), req.Interval, timeoutSeconds, string(notificationChannelsJSON), req.GroupPath, string(keywordsJSON))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -737,6 +759,12 @@ func (s *Server) handleUpdateProbeConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	timeoutSeconds, err := timeoutOrDefault(req.TimeoutSeconds)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	enabledInt := 0
 	if req.Enabled {
 		enabledInt = 1
@@ -746,12 +774,12 @@ func (s *Server) handleUpdateProbeConfig(w http.ResponseWriter, r *http.Request)
 	notificationChannelsJSON, _ := json.Marshal(req.NotificationChannels)
 	keywordsJSON, _ := json.Marshal(req.Keywords)
 
-	_, err := s.db.DB().ExecContext(ctx, `
+	_, err = s.db.DB().ExecContext(ctx, `
 		UPDATE probe_configs
 		SET watcher_id = ?, name = ?, enabled = ?, arguments = ?, interval = ?,
 		    timeout_seconds = ?, notification_channels = ?, group_path = ?, keywords = ?, updated_at = datetime('now')
 		WHERE id = ?
-	`, req.WatcherID, req.Name, enabledInt, string(argumentsJSON), req.Interval, req.TimeoutSeconds, string(notificationChannelsJSON), req.GroupPath, string(keywordsJSON), id)
+	`, req.WatcherID, req.Name, enabledInt, string(argumentsJSON), req.Interval, timeoutSeconds, string(notificationChannelsJSON), req.GroupPath, string(keywordsJSON), id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -1190,7 +1218,7 @@ func (s *Server) handleQueryResults(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	var results []map[string]any
+	results := []map[string]any{}
 	for rows.Next() {
 		var id, probeConfigID, durationMs int
 		var configName, statusVal string
@@ -1256,7 +1284,7 @@ func (s *Server) handleGetResults(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	var results []map[string]any
+	results := []map[string]any{}
 	for rows.Next() {
 		var id, probeConfigID, durationMs int
 		var statusVal string
@@ -1315,7 +1343,7 @@ func (s *Server) handleListNotificationChannels(w http.ResponseWriter, r *http.R
 	}
 	defer rows.Close()
 
-	var channels []map[string]any
+	channels := []map[string]any{}
 	for rows.Next() {
 		var id int
 		var name, channelType string
@@ -1495,7 +1523,7 @@ func (s *Server) handleListWatcherEvents(w http.ResponseWriter, r *http.Request)
 	}
 	defer rows.Close()
 
-	var events []map[string]any
+	events := []map[string]any{}
 	for rows.Next() {
 		var id, watcherID int
 		var watcherName, timestamp, eventType, severity, summary string
@@ -1552,7 +1580,7 @@ func (s *Server) handleGetWatcherEvents(w http.ResponseWriter, r *http.Request) 
 	}
 	defer rows.Close()
 
-	var events []map[string]any
+	events := []map[string]any{}
 	for rows.Next() {
 		var id, wID int
 		var watcherName, timestamp, eventType, severity, summary string
