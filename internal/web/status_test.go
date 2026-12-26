@@ -102,6 +102,25 @@ func TestAcknowledgedOverdueProbeAlarmsAgain(t *testing.T) {
 	a.expectStatus(t, http.StatusConflict, "PUT", "/api/probe-configs/1/acknowledge", `{"status": "critical"}`)
 }
 
+// The watcher doesn't have a callback URL, so a requested run only makes the probe
+// due, and an overdue probe isn't overdue any more.
+func TestRequestedRunEndsOverdueAcknowledgement(t *testing.T) {
+	a := newAPITest(t)
+	a.pushResult(t, 0, "ok", "null")
+	a.setLate(t, 120)
+	a.acknowledge(t, "critical")
+	a.expectStatus(t, http.StatusOK, "POST", "/api/probe-configs/1/run", "")
+	a.expectState(t, "status=ok condition_status=ok")
+	a.setLate(t, 120)
+	a.expectState(t, "status=critical condition_status=critical overdue=true alarm=true")
+
+	// The status of the last result doesn't change, so its acknowledgement stays.
+	a.pushResult(t, 1, "critical", "null")
+	a.acknowledge(t, "critical")
+	a.expectStatus(t, http.StatusOK, "POST", "/api/probe-configs/1/run", "")
+	a.expectState(t, "status=critical condition_status=critical acknowledged=true")
+}
+
 func TestAcknowledgedConditionWithOpenIncident(t *testing.T) {
 	a := newAPITest(t)
 	if code := a.postResult(t, 1, 0, "warning", `, "incidents": [{"key": "a", "summary": "A"}]`); code != http.StatusOK {

@@ -1043,8 +1043,13 @@ func (s *Server) triggerProbe(ctx context.Context, id int) (bool, error) {
 		slog.Warn("failed to trigger watcher directly, falling back to poll", "error", err)
 	}
 
+	// This update makes the probe due now, so if it was overdue, it isn't any more,
+	// and its status is that of the last result again. An acknowledgement of any
+	// other status ends.
 	_, err = s.db.DB().ExecContext(ctx, `
-		UPDATE probe_configs SET next_run_at = datetime('now') WHERE id = ?
+		UPDATE probe_configs AS pc SET next_run_at = datetime('now'),
+			acknowledged_status = CASE WHEN acknowledged_status = `+lastStatusQuery+` THEN acknowledged_status END
+		WHERE pc.id = ?
 	`, id)
 	return false, err
 }

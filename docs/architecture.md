@@ -300,7 +300,7 @@ DELETE /api/notification-channels/{id}
 POST   /api/notification-channels/{id}/test
 ```
 
-To acknowledge an alarm, send the probe's `condition_status`, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if `condition_status` has changed since. The acknowledgement ends when a result has a different status. If the status came from the probe being overdue (rule 3 below), it ends with the next result. A `DELETE` request ends the acknowledgement right away, and succeeds even if there isn't one. The acknowledgement of an incident can't be undone.
+To acknowledge an alarm, send the probe's `condition_status`, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if `condition_status` has changed since. The acknowledgement ends when a result has a different status. If the status came from the probe being overdue (rule 3 below), it ends with the next result, or when the user requests a run or enables the probe and the watcher doesn't accept the request. A `DELETE` request ends the acknowledgement right away, and succeeds even if there isn't one. The acknowledgement of an incident can't be undone.
 
 `GET /api/probe-configs` and `GET /api/probe-configs/{id}` return each probe's settings, its last result, and these fields:
 
