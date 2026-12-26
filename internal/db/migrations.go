@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
@@ -52,68 +53,15 @@ func runMigrate(dbPath string, down bool) error {
 		return fmt.Errorf("create migrations table: %w", err)
 	}
 
-	// Get current version
-	var currentVersion int
-	var dirty int
-	err = db.QueryRow(`SELECT COALESCE(MAX(version), 0), COALESCE(MAX(dirty), 0) FROM schema_migrations`).Scan(&currentVersion, &dirty)
+	currentVersion, err := schemaVersion(context.Background(), db)
 	if err != nil {
-		return fmt.Errorf("get current version: %w", err)
+		return err
 	}
 
-	if dirty != 0 {
-		return fmt.Errorf("database is in dirty state at version %d, manual intervention required", currentVersion)
-	}
-
-	// Read migration files
-	entries, err := migrationsFS.ReadDir("migrations")
+	migrations, versions, err := readMigrations()
 	if err != nil {
-		return fmt.Errorf("read migrations directory: %w", err)
+		return err
 	}
-
-	type migration struct {
-		version int
-		name    string
-		up      string
-		down    string
-	}
-
-	migrations := make(map[int]*migration)
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".sql") {
-			continue
-		}
-
-		var version int
-		var suffix string
-		_, err := fmt.Sscanf(name, "%d_%s", &version, &suffix)
-		if err != nil {
-			continue
-		}
-
-		if migrations[version] == nil {
-			migrations[version] = &migration{version: version}
-		}
-
-		content, err := migrationsFS.ReadFile("migrations/" + name)
-		if err != nil {
-			return fmt.Errorf("read migration %s: %w", name, err)
-		}
-
-		if strings.HasSuffix(name, ".up.sql") {
-			migrations[version].up = string(content)
-			migrations[version].name = strings.TrimSuffix(name, ".up.sql")
-		} else if strings.HasSuffix(name, ".down.sql") {
-			migrations[version].down = string(content)
-		}
-	}
-
-	// Sort versions
-	var versions []int
-	for v := range migrations {
-		versions = append(versions, v)
-	}
-	sort.Ints(versions)
 
 	if down {
 		// Roll back all migrations in reverse order
@@ -177,4 +125,102 @@ func runMigrate(dbPath string, down bool) error {
 	}
 
 	return nil
+}
+
+// CheckSchema returns an error if a migration is pending or didn't finish. A schema
+// that is newer than this program is fine.
+func (d *DB) CheckSchema(ctx context.Context) error {
+	var migrated bool
+	err := d.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'schema_migrations')`).Scan(&migrated)
+	if err != nil {
+		return fmt.Errorf("check for migrations table: %w", err)
+	}
+
+	var currentVersion int
+	if migrated {
+		currentVersion, err = schemaVersion(ctx, d.db)
+		if err != nil {
+			return fmt.Errorf("check the result of `monitor migrate`: %w", err)
+		}
+	}
+
+	_, versions, err := readMigrations()
+	if err != nil {
+		return err
+	}
+	if latest := versions[len(versions)-1]; currentVersion < latest {
+		return fmt.Errorf("database schema has version %d, but the server needs version %d; run `monitor migrate` first", currentVersion, latest)
+	}
+	return nil
+}
+
+// schemaVersion returns the version of the last applied migration, or 0 if there
+// isn't one. It returns an error if a migration didn't finish.
+func schemaVersion(ctx context.Context, db *sql.DB) (int, error) {
+	var currentVersion int
+	var dirty int
+	err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0), COALESCE(MAX(dirty), 0) FROM schema_migrations`).Scan(&currentVersion, &dirty)
+	if err != nil {
+		return 0, fmt.Errorf("get current version: %w", err)
+	}
+
+	if dirty != 0 {
+		return 0, fmt.Errorf("database is in dirty state at version %d, manual intervention required", currentVersion)
+	}
+	return currentVersion, nil
+}
+
+type migration struct {
+	version int
+	name    string
+	up      string
+	down    string
+}
+
+// readMigrations returns the embedded migrations by version, and the sorted versions.
+func readMigrations() (map[int]*migration, []int, error) {
+	entries, err := migrationsFS.ReadDir("migrations")
+	if err != nil {
+		return nil, nil, fmt.Errorf("read migrations directory: %w", err)
+	}
+
+	migrations := make(map[int]*migration)
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+
+		var version int
+		var suffix string
+		_, err := fmt.Sscanf(name, "%d_%s", &version, &suffix)
+		if err != nil {
+			continue
+		}
+
+		if migrations[version] == nil {
+			migrations[version] = &migration{version: version}
+		}
+
+		content, err := migrationsFS.ReadFile("migrations/" + name)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read migration %s: %w", name, err)
+		}
+
+		if strings.HasSuffix(name, ".up.sql") {
+			migrations[version].up = string(content)
+			migrations[version].name = strings.TrimSuffix(name, ".up.sql")
+		} else if strings.HasSuffix(name, ".down.sql") {
+			migrations[version].down = string(content)
+		}
+	}
+
+	// Sort versions
+	var versions []int
+	for v := range migrations {
+		versions = append(versions, v)
+	}
+	sort.Ints(versions)
+
+	return migrations, versions, nil
 }

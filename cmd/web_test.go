@@ -6,6 +6,19 @@ import (
 	"testing"
 )
 
+func TestWebRefusesPendingMigration(t *testing.T) {
+	t.Setenv("LIMITED_TOKEN", "")
+	// If the server starts anyway, the invalid port makes it fail with another error.
+	args := []string{"--database", filepath.Join(t.TempDir(), "monitor.db"), "--auth-token=admin", "--limited-token=", "--port=-1"}
+	if err := webCmd.ParseFlags(args); err != nil {
+		t.Fatal(err)
+	}
+	err := runWeb(webCmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "run `monitor migrate` first") {
+		t.Errorf("got error %v, want the server to ask for the migration", err)
+	}
+}
+
 func TestWebRefusesAdminTokenAsLimitedToken(t *testing.T) {
 	// If the server starts anyway, the invalid port makes it fail with another error.
 	args := []string{"--database", filepath.Join(t.TempDir(), "monitor.db"), "--auth-token=same", "--port=-1"}

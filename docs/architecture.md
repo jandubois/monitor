@@ -70,7 +70,7 @@ Single binary with two operational modes:
 
 ### Database (SQLite)
 
-The system uses SQLite with WAL mode for concurrent reads.
+The system uses SQLite with WAL mode for concurrent reads. `monitor migrate` creates and updates the schema. `monitor web` refuses to start if a migration is pending or didn't finish.
 
 ```sql
 -- Registered watchers

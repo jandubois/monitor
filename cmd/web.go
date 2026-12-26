@@ -87,6 +87,10 @@ func runWeb(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("web server initialization failed: %w", err)
 	}
 
+	if err := database.CheckSchema(ctx); err != nil {
+		return err
+	}
+
 	slog.Info("starting web server", "name", name, "port", port)
 	return server.Run(ctx)
 }

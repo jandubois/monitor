@@ -3,8 +3,47 @@ package db
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestCheckSchema(t *testing.T) {
+	const pending = "run `monitor migrate` first"
+	for _, tt := range []struct {
+		name    string
+		migrate bool
+		change  string
+		want    string // Part of the error, or empty if the schema is fine
+	}{
+		{"empty database", false, "", pending},
+		{"current", true, "", ""},
+		{"latest migration pending", true, `DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)`, pending},
+		{"dirty", true, `UPDATE schema_migrations SET dirty = 1 WHERE version = (SELECT MAX(version) FROM schema_migrations)`, "`monitor migrate`: database is in dirty state"},
+		{"newer than the program", true, `INSERT INTO schema_migrations (version) VALUES (999)`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dbPath := filepath.Join(t.TempDir(), "monitor.db")
+			if tt.migrate {
+				if err := RunMigrations(dbPath); err != nil {
+					t.Fatal(err)
+				}
+			}
+			database, err := Connect(context.Background(), dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer database.Close()
+			if _, err := database.DB().Exec(tt.change); err != nil {
+				t.Fatal(err)
+			}
+
+			err = database.CheckSchema(context.Background())
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+				t.Errorf("got error %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
 
 func TestMigrationsRollBackAndReapply(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "monitor.db")
