@@ -6,6 +6,8 @@
 monitor
 probes/disk-space/disk-space
 probes/command/command
+probes/debug/debug
+probes/github/github
 
 # Frontend build artifacts (built in container)
 web/frontend/node_modules

@@ -29,11 +29,11 @@ lint-go:
 lint-frontend:
 	cd web/frontend && npm run lint
 
-# Run watcher locally (requires DATABASE_URL)
+# Run watcher locally (requires a web server at http://localhost:8080)
 run-watcher:
 	go run . watcher --probes-dir ./probes
 
-# Run web server locally (requires DATABASE_URL and AUTH_TOKEN)
+# Run web server locally (requires AUTH_TOKEN and a database; set DATABASE_PATH and run "make migrate" first)
 run-web:
 	go run . web
 

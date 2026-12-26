@@ -25,7 +25,7 @@ A central **web service** stores configuration and results in SQLite. One or mor
 ┌──────────────┐     HTTP      ┌──────────────┐
 │   Watcher    │──────────────▶│  Web Service │◀── Browser (SPA)
 │  (nas, mac)  │  push results │              │
-│              │◀──────────────│   PostgreSQL │
+│              │◀──────────────│    SQLite    │
 │   Probes:    │  fetch config │              │
 │  disk-space  │               └──────────────┘
 │  command     │
@@ -54,7 +54,7 @@ $ ./probes/disk-space/disk-space --describe
 When executed, probes return JSON with status, message, and optional metrics:
 
 ```bash
-$ ./probes/disk-space/disk-space --path / --min_free_gb 10
+$ ./probes/disk-space/disk-space --path / --min-free-gb 10
 {
   "status": "ok",
   "message": "202.6GB free on / (89.4%)",
@@ -107,8 +107,9 @@ See [docs/architecture.md](docs/architecture.md) for complete API reference.
 ## Development
 
 ```bash
-# Run locally (requires Go 1.24+)
-go run . web --database-url postgres://...
+# Run locally (requires Go 1.26+)
+go run . migrate --database /tmp/monitor.db
+AUTH_TOKEN=changeme go run . web --database /tmp/monitor.db
 go run . watcher --name dev --push-url http://localhost:8080
 
 # Build probes

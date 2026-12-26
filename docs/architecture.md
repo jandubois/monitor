@@ -190,7 +190,7 @@ Arguments are passed as command-line flags and environment variables:
 
 ```bash
 # Command line
-disk-space --path /volume1 --min_free_gb 100
+disk-space --path /volume1 --min-free-gb 100
 
 # Environment variables (also available)
 PROBE_PATH=/volume1 PROBE_MIN_FREE_GB=100 disk-space
@@ -222,7 +222,7 @@ A result can also list `incidents`, which stay open until the user acknowledges 
 
 TypeScript/React SPA served by the Go backend.
 
-**Stack:** React 18, TypeScript, React Query, Recharts, Tailwind CSS
+**Stack:** React 19, TypeScript, React Query, Recharts, Tailwind CSS
 
 **Features:**
 - Dashboard with all probe statuses
@@ -397,15 +397,24 @@ Other changes to `attention` don't send a notification, and neither does attenti
 
 ```yaml
 services:
+  migrate:
+    image: monitor:latest
+    command: ["migrate", "--database", "/data/monitor.db"]
+    volumes:
+      - ./data:/data
+
   web:
     image: monitor:latest
-    command: ["web", "--database-path", "/data/monitor.db"]
+    command: ["web", "--database", "/data/monitor.db"]
     ports:
       - "8080:8080"
     environment:
       AUTH_TOKEN: ${AUTH_TOKEN}
     volumes:
       - ./data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   watcher:
     image: monitor:latest

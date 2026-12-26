@@ -21,6 +21,8 @@ web/frontend/dist/
 # Build artifacts
 /probes/disk-space/disk-space
 /probes/command/command
+/probes/debug/debug
+/probes/github/github
 /internal/web/frontend/dist/*
 !/internal/web/frontend/dist/.gitkeep
 
