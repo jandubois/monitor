@@ -70,6 +70,7 @@ export function WatchersGroup() {
   const pauseWatcherMutation = useMutation({
     mutationFn: ({ id, paused }: { id: number; paused: boolean }) => api.setWatcherPaused(id, paused),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['probeConfigs'] });
       queryClient.invalidateQueries({ queryKey: ['watchers'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
       triggerWatcherHealthProbes();

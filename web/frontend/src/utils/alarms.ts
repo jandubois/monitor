@@ -7,8 +7,8 @@ export function canAcknowledge(config: ProbeConfig): boolean {
   return !!config.alarm && isAlarm && !config.acknowledged;
 }
 
-// Whether to show the probe as acknowledged. An open incident is an alarm of its
-// own, so a probe that has one doesn't count as acknowledged.
+// Whether to show the probe as acknowledged. The user acknowledges each incident
+// separately, so a probe with an open one doesn't count as acknowledged.
 export function isAcknowledged(config: ProbeConfig): boolean {
-  return config.enabled && !!config.acknowledged && !config.alarm;
+  return config.enabled && !!config.acknowledged && !config.incidents?.length;
 }

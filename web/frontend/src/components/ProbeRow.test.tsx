@@ -74,6 +74,7 @@ describe('ProbeRow acknowledgement', () => {
     ['an unacknowledged alarm', alarm, ['Acknowledge'], 'dot'],
     ['an acknowledged alarm', acknowledged, ['Undo acknowledgement'], 'ring'],
     ['an acknowledged alarm and an open incident', { ...acknowledged, alarm: true, incidents: [incident] }, ['Undo acknowledgement'], 'dot'],
+    ['an acknowledged alarm and an open incident, with a paused watcher', { ...acknowledged, incidents: [incident] }, ['Undo acknowledgement'], 'dot'],
     ['only an open incident', { ...alarm, condition_status: 'ok', incidents: [incident] }, [], 'dot'],
     ['a paused probe', { ...acknowledged, enabled: false }, [], 'dot'],
   ])('shows the buttons, dot and tag for %s', (_name, overrides, buttons, marker) => {

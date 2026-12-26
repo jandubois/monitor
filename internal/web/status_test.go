@@ -137,6 +137,19 @@ func TestAcknowledgedConditionWithOpenIncident(t *testing.T) {
 	a.expectState(t, "status=warning condition_status=warning acknowledged=true")
 }
 
+func TestPausedWatcherSilencesAlarms(t *testing.T) {
+	a := newAPITest(t)
+	a.pushResult(t, 0, "ok", "null")
+	a.pushIncidents(t, 1, 1, `[{"key": "a", "summary": "A"}]`)
+	a.setLate(t, 10)
+	a.expectState(t, "status=critical condition_status=warning overdue=true alarm=true")
+
+	a.exec(t, `UPDATE watchers SET paused = 1`)
+	a.expectState(t, "status=critical condition_status=warning overdue=true")
+	a.acknowledge(t, "warning")
+	a.expectState(t, "status=critical condition_status=warning overdue=true acknowledged=true")
+}
+
 func TestAlarmForUnknownAndAttention(t *testing.T) {
 	a := newAPITest(t)
 	a.pushResult(t, 0, "unknown", "null")

@@ -516,7 +516,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 	rows, err := tx.QueryContext(ctx, `
 		SELECT pc.id, pc.probe_type_id, pt.name as probe_type_name, pc.name, pc.enabled,
 		       pc.arguments, pc.interval, pc.timeout_seconds, pc.notification_channels,
-		       pc.watcher_id, w.name as watcher_name, pc.next_run_at, pc.group_path, pc.keywords,
+		       pc.watcher_id, w.name as watcher_name, COALESCE(w.paused, 0) as watcher_paused, pc.next_run_at, pc.group_path, pc.keywords,
 		       pc.created_at, pc.updated_at,
 		       `+lastStatusQuery+` as last_status,
 		       (SELECT summary FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_summary,
@@ -548,6 +548,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 		var notificationChannels db.JSONIntArray
 		var watcherID *int
 		var watcherName, groupPath *string
+		var watcherPaused int
 		var keywords db.JSONStringArray
 		var nextRunAt db.NullTime
 		var createdAt db.NullTime
@@ -559,7 +560,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 		if err := rows.Scan(
 			&id, &probeTypeID, &probeTypeName, &name, &enabled,
 			&arguments, &interval, &timeoutSeconds, &notificationChannels,
-			&watcherID, &watcherName, &nextRunAt, &groupPath, &keywords,
+			&watcherID, &watcherName, &watcherPaused, &nextRunAt, &groupPath, &keywords,
 			&createdAt, &updatedAt,
 			&lastStatus, &lastSummary, &lastMessage, &lastExecutedAt, &lastMetrics,
 			&orphaned, &acknowledgedStatus,
@@ -629,7 +630,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 		if acknowledged {
 			config["acknowledged"] = true
 		}
-		if state.enabled && (len(open) > 0 || isAlarm(condition) && !acknowledged) {
+		if state.enabled && watcherPaused == 0 && (len(open) > 0 || isAlarm(condition) && !acknowledged) {
 			config["alarm"] = true
 		}
 		if lastSummary != nil {

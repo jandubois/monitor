@@ -312,7 +312,7 @@ To acknowledge an alarm, send the probe's `condition_status`, such as `{"status"
 - `condition_status`: The same, but without rule 1, so it ignores open incidents.
 - `overdue`: `true` if the next run is late by more than three times the timeout. A disabled probe is never overdue.
 - `acknowledged`: `true` if the user has acknowledged the current `condition_status`.
-- `alarm`: `true` if the probe has an open incident, or if its `condition_status` is `critical`, `warning`, or `unknown` and isn't acknowledged. A disabled probe never has an alarm.
+- `alarm`: `true` if the probe has an open incident, or if its `condition_status` is `critical`, `warning`, or `unknown` and isn't acknowledged. A disabled probe never has an alarm, and neither does a probe whose watcher is paused.
 - `incidents`: The probe's open incidents.
 - `attention_count`: The number of waiting items if `status` is `attention`.
 
