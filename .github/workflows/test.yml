@@ -43,3 +43,7 @@ jobs:
       - name: Test
         working-directory: web/frontend
         run: npm run test:run
+
+      - name: Build
+        working-directory: web/frontend
+        run: npm run build
