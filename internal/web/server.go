@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -22,6 +23,10 @@ type Server struct {
 
 // NewServer creates a new web server.
 func NewServer(database *db.DB, cfg *config.WebConfig) (*Server, error) {
+	if cfg.LimitedToken != "" && cfg.LimitedToken == cfg.AuthToken {
+		return nil, errors.New("the limited token must differ from the admin token")
+	}
+
 	dispatcher := notify.NewDispatcher(database.DB())
 
 	s := &Server{
@@ -89,9 +94,13 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/push/alert", s.requireWatcherAuth(http.HandlerFunc(s.handlePushAlert)))
 	mux.Handle("GET /api/push/configs/{watcher}", s.requireWatcherAuth(http.HandlerFunc(s.handlePushGetConfigs)))
 
+	// The user API accepts only the admin token, except for the routes with
+	// requireLimitedAuth. Their responses must not contain tokens or the
+	// settings of notification channels.
+
 	// Watchers API
-	mux.Handle("GET /api/watchers", s.requireAuth(http.HandlerFunc(s.handleListWatchers)))
-	mux.Handle("GET /api/watchers/{id}", s.requireAuth(http.HandlerFunc(s.handleGetWatcher)))
+	mux.Handle("GET /api/watchers", s.requireLimitedAuth(http.HandlerFunc(s.handleListWatchers)))
+	mux.Handle("GET /api/watchers/{id}", s.requireLimitedAuth(http.HandlerFunc(s.handleGetWatcher)))
 	mux.Handle("DELETE /api/watchers/{id}", s.requireAuth(http.HandlerFunc(s.handleDeleteWatcher)))
 	mux.Handle("PUT /api/watchers/{id}/paused", s.requireAuth(http.HandlerFunc(s.handleSetWatcherPaused)))
 	mux.Handle("GET /api/watchers/{id}/events", s.requireAuth(http.HandlerFunc(s.handleGetWatcherEvents)))
@@ -104,22 +113,22 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/status", s.requireAuth(http.HandlerFunc(s.handleStatus)))
 	mux.Handle("GET /api/probe-types", s.requireAuth(http.HandlerFunc(s.handleListProbeTypes)))
 	mux.Handle("POST /api/probe-types/discover", s.requireAuth(http.HandlerFunc(s.handleDiscoverProbeTypes)))
-	mux.Handle("GET /api/probe-configs", s.requireAuth(http.HandlerFunc(s.handleListProbeConfigs)))
+	mux.Handle("GET /api/probe-configs", s.requireLimitedAuth(http.HandlerFunc(s.handleListProbeConfigs)))
 	mux.Handle("POST /api/probe-configs", s.requireAuth(http.HandlerFunc(s.handleCreateProbeConfig)))
-	mux.Handle("GET /api/probe-configs/{id}", s.requireAuth(http.HandlerFunc(s.handleGetProbeConfig)))
+	mux.Handle("GET /api/probe-configs/{id}", s.requireLimitedAuth(http.HandlerFunc(s.handleGetProbeConfig)))
 	mux.Handle("PUT /api/probe-configs/{id}", s.requireAuth(http.HandlerFunc(s.handleUpdateProbeConfig)))
 	mux.Handle("DELETE /api/probe-configs/{id}", s.requireAuth(http.HandlerFunc(s.handleDeleteProbeConfig)))
-	mux.Handle("POST /api/probe-configs/{id}/run", s.requireAuth(http.HandlerFunc(s.handleRunProbeConfig)))
+	mux.Handle("POST /api/probe-configs/{id}/run", s.requireLimitedAuth(http.HandlerFunc(s.handleRunProbeConfig)))
 	mux.Handle("PUT /api/probe-configs/{id}/enabled", s.requireAuth(http.HandlerFunc(s.handleSetProbeEnabled)))
-	mux.Handle("PUT /api/probe-configs/{id}/acknowledge", s.requireAuth(http.HandlerFunc(s.handleAcknowledgeProbe)))
-	mux.Handle("GET /api/probe-configs/{id}/incidents", s.requireAuth(http.HandlerFunc(s.handleListIncidents)))
-	mux.Handle("PUT /api/incidents/{id}/acknowledge", s.requireAuth(http.HandlerFunc(s.handleAcknowledgeIncident)))
+	mux.Handle("PUT /api/probe-configs/{id}/acknowledge", s.requireLimitedAuth(http.HandlerFunc(s.handleAcknowledgeProbe)))
+	mux.Handle("GET /api/probe-configs/{id}/incidents", s.requireLimitedAuth(http.HandlerFunc(s.handleListIncidents)))
+	mux.Handle("PUT /api/incidents/{id}/acknowledge", s.requireLimitedAuth(http.HandlerFunc(s.handleAcknowledgeIncident)))
 	mux.Handle("PUT /api/groups", s.requireAuth(http.HandlerFunc(s.handleRenameGroup)))
 	mux.Handle("PUT /api/keywords", s.requireAuth(http.HandlerFunc(s.handleRenameKeyword)))
 	mux.Handle("GET /api/keyword-colors", s.requireAuth(http.HandlerFunc(s.handleGetKeywordColors)))
 	mux.Handle("PUT /api/keyword-colors", s.requireAuth(http.HandlerFunc(s.handleSetKeywordColor)))
-	mux.Handle("GET /api/results", s.requireAuth(http.HandlerFunc(s.handleQueryResults)))
-	mux.Handle("GET /api/results/{config_id}", s.requireAuth(http.HandlerFunc(s.handleGetResults)))
+	mux.Handle("GET /api/results", s.requireLimitedAuth(http.HandlerFunc(s.handleQueryResults)))
+	mux.Handle("GET /api/results/{config_id}", s.requireLimitedAuth(http.HandlerFunc(s.handleGetResults)))
 	mux.Handle("GET /api/notification-channels", s.requireAuth(http.HandlerFunc(s.handleListNotificationChannels)))
 	mux.Handle("POST /api/notification-channels", s.requireAuth(http.HandlerFunc(s.handleCreateNotificationChannel)))
 	mux.Handle("PUT /api/notification-channels/{id}", s.requireAuth(http.HandlerFunc(s.handleUpdateNotificationChannel)))

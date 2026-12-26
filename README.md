@@ -15,7 +15,7 @@ docker compose logs -f watcher
 open http://localhost:8080
 ```
 
-Default auth token: `changeme` (set `AUTH_TOKEN` env var to change).
+Default auth token: `changeme` (set `AUTH_TOKEN` env var to change). Set `LIMITED_TOKEN` to add a second token for apps that shouldn't have full access; see [Authentication](docs/architecture.md#authentication).
 
 ## Architecture
 

@@ -19,5 +19,6 @@ type WebConfig struct {
 	Name                 string        // Server name for display in dashboard
 	Port                 int
 	AuthToken            string
+	LimitedToken         string        // Optional second token that can't change settings
 	ConnectionThreshold  time.Duration // Duration before marking a watcher as disconnected
 }

@@ -21,6 +21,7 @@ services:
     environment:
       DATABASE_PATH: /data/monitor.db
       AUTH_TOKEN: ${AUTH_TOKEN:-changeme}
+      LIMITED_TOKEN: ${LIMITED_TOKEN:-}
     volumes:
       - monitor_data:/data
     healthcheck:

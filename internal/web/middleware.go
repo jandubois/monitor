@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"strings"
 )
@@ -28,7 +29,17 @@ func WatcherNameFromContext(ctx context.Context) (string, bool) {
 	return name, ok
 }
 
+// requireAuth lets only the admin token use an endpoint.
 func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return s.requireUserToken(next, false)
+}
+
+// requireLimitedAuth lets both the admin token and the limited token use an endpoint.
+func (s *Server) requireLimitedAuth(next http.Handler) http.Handler {
+	return s.requireUserToken(next, true)
+}
+
+func (s *Server) requireUserToken(next http.Handler, allowLimited bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		if auth == "" {
@@ -37,13 +48,25 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		}
 
 		token := strings.TrimPrefix(auth, "Bearer ")
-		if token != s.config.AuthToken {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
+		if !equalTokens(token, s.config.AuthToken) {
+			if s.config.LimitedToken == "" || !equalTokens(token, s.config.LimitedToken) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if !allowLimited {
+				http.Error(w, "this endpoint requires the admin token", http.StatusForbidden)
+				return
+			}
 		}
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// equalTokens compares two tokens in constant time, so that response times don't
+// tell an attacker how much of a guessed token is correct.
+func equalTokens(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 func (s *Server) requireWatcherAuth(next http.Handler) http.Handler {

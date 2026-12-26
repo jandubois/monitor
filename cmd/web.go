@@ -29,6 +29,7 @@ func init() {
 	webCmd.Flags().String("name", "", "Server name for display (defaults to hostname)")
 	webCmd.Flags().Int("port", 8080, "Port to listen on")
 	webCmd.Flags().String("auth-token", "", "Authentication token (or AUTH_TOKEN env)")
+	webCmd.Flags().String("limited-token", "", "Optional second token, which can only read probes, results, and watchers, acknowledge alarms, and run existing probes (or LIMITED_TOKEN env)")
 	webCmd.Flags().Duration("connection-threshold", 2*time.Minute, "Duration before marking a watcher as disconnected (0 to disable)")
 }
 
@@ -49,6 +50,7 @@ func runWeb(cmd *cobra.Command, args []string) error {
 	name, _ := cmd.Flags().GetString("name")
 	port, _ := cmd.Flags().GetInt("port")
 	authToken, _ := cmd.Flags().GetString("auth-token")
+	limitedToken, _ := cmd.Flags().GetString("limited-token")
 	connectionThreshold, _ := cmd.Flags().GetDuration("connection-threshold")
 
 	if name == "" {
@@ -60,6 +62,9 @@ func runWeb(cmd *cobra.Command, args []string) error {
 	}
 	if authToken == "" {
 		return fmt.Errorf("auth token required (--auth-token or AUTH_TOKEN)")
+	}
+	if limitedToken == "" {
+		limitedToken = os.Getenv("LIMITED_TOKEN")
 	}
 
 	// Connect to database
@@ -73,6 +78,7 @@ func runWeb(cmd *cobra.Command, args []string) error {
 		Name:                name,
 		Port:                port,
 		AuthToken:           authToken,
+		LimitedToken:        limitedToken,
 		ConnectionThreshold: connectionThreshold,
 	}
 

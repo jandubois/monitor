@@ -236,9 +236,15 @@ TypeScript/React SPA served by the Go backend.
 The system uses separate tokens for users and watchers:
 
 **User authentication** (`AUTH_TOKEN` environment variable)
-- Single shared token for web UI and API access
-- Required for all `/api/*` endpoints except `/api/health`
+- Admin token for web UI and API access
+- Accepted by all [User API](#user-api) endpoints
 - Passed via `Authorization: Bearer <token>` header
+
+**Limited user token** (`LIMITED_TOKEN` environment variable or `--limited-token`, optional)
+- For apps that shouldn't hold the admin token, which can create `command` probes and so run shell commands on the watchers
+- Can read probes, results, and watchers, acknowledge alarms, and run existing probes
+- Gets 403 from all other user endpoints
+- Must differ from `AUTH_TOKEN`, or the server refuses to start
 
 **Watcher authentication** (per-watcher tokens)
 - Each watcher generates a unique token on first run
@@ -256,14 +262,14 @@ The system uses separate tokens for users and watchers:
 
 ### User API
 
-All endpoints require `Authorization: Bearer <token>` (user token).
+All endpoints require `Authorization: Bearer <token>` with the admin token, but where the description below starts with `*`, the limited token works too.
 
 ```
 GET    /api/health                    # Health check (no auth)
 GET    /api/status                    # System overview
 
-GET    /api/watchers                  # List watchers
-GET    /api/watchers/{id}             # Get watcher
+GET    /api/watchers                  # * List watchers
+GET    /api/watchers/{id}             # * Get watcher
 DELETE /api/watchers/{id}             # Delete watcher
 PUT    /api/watchers/{id}/paused      # Pause/unpause (also approves)
 
@@ -271,20 +277,20 @@ GET    /api/probe-types               # List all probe types
 GET    /api/probe-types?watcher={id}  # List types for watcher
 POST   /api/probe-types/discover      # Trigger discovery
 
-GET    /api/probe-configs             # List configs (?group=, ?keywords=, ?watcher=)
+GET    /api/probe-configs             # * List configs (?group=, ?keywords=, ?watcher=)
 POST   /api/probe-configs             # Create config
-GET    /api/probe-configs/{id}        # Get config
+GET    /api/probe-configs/{id}        # * Get config
 PUT    /api/probe-configs/{id}        # Update config
 DELETE /api/probe-configs/{id}        # Delete config
-POST   /api/probe-configs/{id}/run    # Trigger run
+POST   /api/probe-configs/{id}/run    # * Trigger run
 PUT    /api/probe-configs/{id}/enabled # Enable/disable
-PUT    /api/probe-configs/{id}/acknowledge # Acknowledge the current alarm
-GET    /api/probe-configs/{id}/incidents # List the probe's latest 100 incidents, open and acknowledged
+PUT    /api/probe-configs/{id}/acknowledge # * Acknowledge the current alarm
+GET    /api/probe-configs/{id}/incidents # * List the probe's latest 100 incidents, open and acknowledged
 
-PUT    /api/incidents/{id}/acknowledge # Acknowledge an incident
+PUT    /api/incidents/{id}/acknowledge # * Acknowledge an incident
 
-GET    /api/results                   # Query results (?config_id=, ?status=, ?since=)
-GET    /api/results/{config_id}       # Results for config
+GET    /api/results                   # * Query results (?config_id=, ?status=, ?since=)
+GET    /api/results/{config_id}       # * Results for config
 
 GET    /api/notification-channels
 POST   /api/notification-channels
