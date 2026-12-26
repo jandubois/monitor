@@ -21,7 +21,7 @@ services:
 
   web:
     image: ghcr.io/jandubois/monitor:latest
-    command: sh -c 'AUTH_TOKEN=$$(cat /secrets/auth_token) exec /app/monitor web --name=${NAME:-nas}'
+    entrypoint: ["sh", "-c", "AUTH_TOKEN=$$(cat /secrets/auth_token) exec /app/monitor web --name=${NAME:-nas}"]
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -42,13 +42,11 @@ services:
   watcher:
     image: ghcr.io/jandubois/monitor:latest
     command: >
-      sh -c 'AUTH_TOKEN=$$(cat /secrets/auth_token) exec /app/monitor watcher
+      watcher
       --name=${NAME:-nas}
       --push-url=http://web:8080
-      --callback-url=http://watcher:8081'
+      --callback-url=http://watcher:8081
     restart: unless-stopped
-    volumes:
-      - ${DATA_DIR:?DATA_DIR is required}/secrets:/secrets:ro
     depends_on:
       web:
         condition: service_healthy
