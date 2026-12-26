@@ -66,6 +66,16 @@ describe('Dashboard', () => {
     ]);
   });
 
+  it.each([
+    ['2 alarms', 'text-red-600', [alarm, alarm, acknowledged]],
+    ['1 alarm', 'text-red-600', [alarm, acknowledged]],
+    ['No alarms', 'text-green-600', [acknowledged]],
+  ])('shows the button "%s" with the class %s', async (name, color, probes) => {
+    renderDashboard(() => probes.map((fields, i) => ({ ...makeConfig(i, `Probe ${i}`, 'critical'), ...fields })));
+
+    expect(await screen.findByRole('button', { name })).toHaveClass(color);
+  });
+
   it('counts acknowledged probes separately, and sorts them between attention and ok', async () => {
     renderDashboard(() => [
       makeConfig(1, 'Probe ok', 'ok'),

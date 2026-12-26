@@ -69,12 +69,6 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
     refetchInterval: 30000,
   });
 
-  const { data: recentFailures } = useQuery({
-    queryKey: ['recentFailures'],
-    queryFn: () => api.getResults({ status: ['critical', 'unknown', 'warning'], limit: 10 }),
-    refetchInterval: 10000,
-  });
-
   const { data: watchers } = useQuery({
     queryKey: ['watchers'],
     queryFn: () => api.getWatchers(),
@@ -277,6 +271,8 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
     return acc;
   }, {} as Record<string, ProbeConfig[]>);
 
+  const alarmCount = configs?.filter(config => config.alarm).length ?? 0;
+
   const allGroups = groupedConfigs ? Object.keys(groupedConfigs).sort() : [];
   const groups = focusedGroup && allGroups.includes(focusedGroup) ? [focusedGroup] : allGroups;
 
@@ -287,23 +283,22 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
           Monitor Dashboard{status?.server_name ? ` on ${status.server_name}` : ''}
         </h1>
         <div className="flex items-center gap-2">
-          <button
-            onClick={onFailuresClick}
-            className={`flex items-center gap-2 px-3 py-2 rounded border ${
-              recentFailures && recentFailures.length > 0
-                ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-                : 'border-green-200 bg-green-50 text-green-600 hover:bg-green-100'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full ${
-              recentFailures && recentFailures.length > 0 ? 'bg-red-500' : 'bg-green-500'
-            }`} />
-            <span className="font-medium">
-              {recentFailures && recentFailures.length > 0
-                ? `${recentFailures.length} failure${recentFailures.length > 1 ? 's' : ''}`
-                : 'No failures'}
-            </span>
-          </button>
+          {configs && (
+            <button
+              onClick={onFailuresClick}
+              className={`flex items-center gap-2 px-3 py-2 rounded border ${
+                alarmCount > 0
+                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
+                  : 'border-green-200 bg-green-50 text-green-600 hover:bg-green-100'
+              }`}
+              title="Show the failure log"
+            >
+              <span className={`w-2 h-2 rounded-full ${alarmCount > 0 ? 'bg-red-500' : 'bg-green-500'}`} />
+              <span className="font-medium">
+                {alarmCount > 0 ? `${alarmCount} alarm${alarmCount > 1 ? 's' : ''}` : 'No alarms'}
+              </span>
+            </button>
+          )}
           <button
             onClick={() => setShowManageModal('groups')}
             className="px-3 py-2 rounded border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100"
