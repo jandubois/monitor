@@ -125,17 +125,6 @@ export interface SystemStatus {
   recent_failures: number;
 }
 
-export interface ResultStats {
-  total_configs: number;
-  enabled_configs: number;
-  status_counts: {
-    ok: number;
-    warning: number;
-    critical: number;
-    unknown: number;
-  };
-}
-
 export interface ProbeConfigFilters {
   watcher?: number;
   group?: string;

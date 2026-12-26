@@ -1294,42 +1294,6 @@ func (s *Server) handleGetResults(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(results)
 }
 
-func (s *Server) handleResultStats(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	var totalConfigs, enabledConfigs int
-	_ = s.db.DB().QueryRowContext(ctx, `
-		SELECT COUNT(*), SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) FROM probe_configs
-	`).Scan(&totalConfigs, &enabledConfigs)
-
-	// Use a subquery to get the latest status for each probe config, then count
-	var okCount, warningCount, criticalCount, unknownCount int
-	_ = s.db.DB().QueryRowContext(ctx, `
-		SELECT
-			SUM(CASE WHEN status = 'ok' THEN 1 ELSE 0 END),
-			SUM(CASE WHEN status = 'warning' THEN 1 ELSE 0 END),
-			SUM(CASE WHEN status = 'critical' THEN 1 ELSE 0 END),
-			SUM(CASE WHEN status = 'unknown' THEN 1 ELSE 0 END)
-		FROM (
-			SELECT probe_config_id, status,
-			       ROW_NUMBER() OVER (PARTITION BY probe_config_id ORDER BY executed_at DESC) as rn
-			FROM probe_results
-		) WHERE rn = 1
-	`).Scan(&okCount, &warningCount, &criticalCount, &unknownCount)
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"total_configs":   totalConfigs,
-		"enabled_configs": enabledConfigs,
-		"status_counts": map[string]int{
-			"ok":       okCount,
-			"warning":  warningCount,
-			"critical": criticalCount,
-			"unknown":  unknownCount,
-		},
-	})
-}
-
 func (s *Server) handleListNotificationChannels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 

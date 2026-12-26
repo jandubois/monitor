@@ -46,6 +46,8 @@ func (s *Server) Run(ctx context.Context) error {
 		slog.Info("watcher connection monitor started", "threshold", s.config.ConnectionThreshold)
 	}
 
+	go s.deleteOldResultsHourly(ctx)
+
 	errCh := make(chan error, 1)
 	go func() {
 		slog.Info("web server listening", "addr", s.server.Addr)
@@ -118,7 +120,6 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /api/keyword-colors", s.requireAuth(http.HandlerFunc(s.handleSetKeywordColor)))
 	mux.Handle("GET /api/results", s.requireAuth(http.HandlerFunc(s.handleQueryResults)))
 	mux.Handle("GET /api/results/{config_id}", s.requireAuth(http.HandlerFunc(s.handleGetResults)))
-	mux.Handle("GET /api/results/stats", s.requireAuth(http.HandlerFunc(s.handleResultStats)))
 	mux.Handle("GET /api/notification-channels", s.requireAuth(http.HandlerFunc(s.handleListNotificationChannels)))
 	mux.Handle("POST /api/notification-channels", s.requireAuth(http.HandlerFunc(s.handleCreateNotificationChannel)))
 	mux.Handle("PUT /api/notification-channels/{id}", s.requireAuth(http.HandlerFunc(s.handleUpdateNotificationChannel)))

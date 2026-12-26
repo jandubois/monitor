@@ -286,32 +286,6 @@ func TestRequireWatcherAuth(t *testing.T) {
 	}
 }
 
-func TestHandleResultStats(t *testing.T) {
-	server := testServer(t)
-
-	req := httptest.NewRequest("GET", "/api/results/stats", nil)
-	w := httptest.NewRecorder()
-
-	server.handleResultStats(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected status 200, got %d", w.Code)
-	}
-
-	var resp map[string]any
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	// Check expected fields exist
-	expectedFields := []string{"total_configs", "enabled_configs", "status_counts"}
-	for _, field := range expectedFields {
-		if _, ok := resp[field]; !ok {
-			t.Errorf("expected %q in response", field)
-		}
-	}
-}
-
 func TestHandleListNotificationChannels(t *testing.T) {
 	server := testServer(t)
 

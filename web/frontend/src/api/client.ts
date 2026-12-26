@@ -4,7 +4,6 @@ import type {
   ProbeResult,
   NotificationChannel,
   SystemStatus,
-  ResultStats,
   Watcher,
   WatcherDetail,
   ProbeConfigFilters,
@@ -63,10 +62,6 @@ class ApiClient {
 
   async getStatus(): Promise<SystemStatus> {
     return this.request('/status');
-  }
-
-  async getResultStats(): Promise<ResultStats> {
-    return this.request('/results/stats');
   }
 
   // Watchers

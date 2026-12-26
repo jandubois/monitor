@@ -164,6 +164,8 @@ notification_channels (
 )
 ```
 
+The web service deletes probe results that are more than 30 days old, but always keeps each probe's latest result. It does this at startup and then every hour, in small batches so that other requests don't have to wait long. It never deletes incidents or watcher events by age.
+
 ### Probes
 
 Self-describing executables run as subprocesses. See [probes.md](probes.md) for the SDK and [probe-reference.md](probe-reference.md) for available probes.
@@ -283,7 +285,6 @@ PUT    /api/incidents/{id}/acknowledge # Acknowledge an incident
 
 GET    /api/results                   # Query results (?config_id=, ?status=, ?since=)
 GET    /api/results/{config_id}       # Results for config
-GET    /api/results/stats             # Aggregate stats
 
 GET    /api/notification-channels
 POST   /api/notification-channels
