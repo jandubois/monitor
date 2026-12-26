@@ -21,6 +21,16 @@ type Result struct {
 	Metrics map[string]any `json:"metrics,omitempty"`
 	Data    map[string]any `json:"data,omitempty"`
 	NextRun string         `json:"next_run,omitempty"` // ISO timestamp to override next scheduled run
+
+	Incidents []Incident `json:"incidents,omitempty"`
+}
+
+// Incident is something that happened and can't clear by itself. It stays open
+// until the user acknowledges it, even if later results no longer list it.
+type Incident struct {
+	Key     string `json:"key"` // Identifies the incident among all incidents of the same probe config
+	Summary string `json:"summary"`
+	URL     string `json:"url,omitempty"`
 }
 
 // Description is the self-description format for probes.

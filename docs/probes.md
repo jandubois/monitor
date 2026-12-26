@@ -176,6 +176,7 @@ Probes output JSON to stdout:
 | `metrics` | No | Numeric values for graphing/alerting |
 | `data` | No | Additional context (strings, objects, etc.) |
 | `next_run` | No | ISO 8601 timestamp to override next scheduled run |
+| `incidents` | No | Array of events that the user must acknowledge (see [Incidents](#incidents)) |
 
 #### Status Values
 
@@ -196,6 +197,32 @@ A probe that returns `attention` should report the number of waiting items as th
   "metrics": {"attention_count": 3}
 }
 ```
+
+#### Incidents
+
+Use `status` for a condition that is true now, such as a full disk. Once the disk has enough space again, the probe reports `ok`. Use an incident for something that has happened and that a later check can't clear, such as a missed backup. A result can list incidents with any status:
+
+```json
+{
+  "status": "ok",
+  "message": "12 backups checked",
+  "incidents": [
+    {
+      "key": "missed:2026-01-15",
+      "summary": "The backup of January 15 is missing",
+      "url": "https://example.com/backups/2026-01-15"
+    }
+  ]
+}
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `key` | Yes | Identifies the incident among all incidents of this probe configuration |
+| `summary` | Yes | One-line description |
+| `url` | No | Link to more information |
+
+The server stores an incident when its key first appears in a result. It ignores later reports of the same key, even if the summary or URL has changed. The incident stays open until the user acknowledges it, even if later results no longer list it. A probe can therefore report the same incident in every result, without remembering what it has already reported. The server skips an incident without a key.
 
 ### Error Handling
 

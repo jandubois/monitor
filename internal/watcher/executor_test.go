@@ -1,6 +1,12 @@
 package watcher
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -110,5 +116,33 @@ func TestBuildArgs(t *testing.T) {
 	}
 	if !found["--path=/volume1"] {
 		t.Errorf("expected --path=/volume1 in args, got: %v", cliArgs)
+	}
+}
+
+func TestExecutorSendsIncidents(t *testing.T) {
+	const incidents = `[{"key":"a","summary":"A","url":"https://example.com/a"},{"key":"b","summary":"B"}]`
+	path := filepath.Join(t.TempDir(), "probe")
+	script := "#!/bin/sh\necho '{\"status\":\"ok\",\"message\":\"m\",\"incidents\":" + incidents + "}'"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var request struct {
+		Incidents json.RawMessage `json:"incidents"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode result: %v", err)
+		}
+	}))
+	defer server.Close()
+
+	executor := NewExecutor(1, "")
+	executor.SetResultWriter(NewHTTPResultWriter(NewClient(server.URL, "token"), "test"))
+	if err := executor.Execute(context.Background(), &ProbeConfig{ID: 1, Name: "probe", ExecutablePath: path}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(request.Incidents); got != incidents {
+		t.Errorf("expected incidents %s, got %q", incidents, got)
 	}
 }

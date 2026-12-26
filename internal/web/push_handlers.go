@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -56,6 +57,8 @@ type ResultRequest struct {
 	NextRun       string         `json:"next_run,omitempty"`
 	ScheduledAt   time.Time      `json:"scheduled_at"`
 	ExecutedAt    time.Time      `json:"executed_at"`
+
+	Incidents []probe.Incident `json:"incidents,omitempty"`
 }
 
 // AlertRequest is sent by external systems.
@@ -396,24 +399,33 @@ func (s *Server) handlePushResult(w http.ResponseWriter, r *http.Request) {
 		nextRunAtStr = &s
 	}
 
-	_, err := s.db.DB().ExecContext(ctx, `
-		INSERT INTO probe_results (probe_config_id, watcher_id, status, summary, message, metrics, data, duration_ms, next_run_at, scheduled_at, executed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, req.ProbeConfigID, watcherID, req.Status, req.Summary, req.Message, string(metricsJSON), string(dataJSON), req.DurationMs, nextRunAtStr, req.ScheduledAt.UTC().Format(db.SQLiteTimeFormat), req.ExecutedAt.UTC().Format(db.SQLiteTimeFormat))
+	err := s.recordResult(ctx, req.ProbeConfigID, req.Status, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO probe_results (probe_config_id, watcher_id, status, summary, message, metrics, data, duration_ms, next_run_at, scheduled_at, executed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, req.ProbeConfigID, watcherID, req.Status, req.Summary, req.Message, string(metricsJSON), string(dataJSON), req.DurationMs, nextRunAtStr, req.ScheduledAt.UTC().Format(db.SQLiteTimeFormat), req.ExecutedAt.UTC().Format(db.SQLiteTimeFormat))
+		if err != nil {
+			return err
+		}
+		if err := insertIncidents(ctx, tx, req.ProbeConfigID, req.Incidents); err != nil {
+			return err
+		}
+
+		// Update next_run_at on probe_config
+		if nextRunAtStr != nil {
+			_, err := tx.ExecContext(ctx, `
+				UPDATE probe_configs SET next_run_at = ? WHERE id = ?
+			`, nextRunAtStr, req.ProbeConfigID)
+			if err != nil {
+				return fmt.Errorf("update next_run_at: %w", err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		slog.Error("failed to insert result", "probe_config_id", req.ProbeConfigID, "error", err)
 		http.Error(w, "failed to record result", http.StatusInternalServerError)
 		return
-	}
-
-	// Update next_run_at on probe_config
-	if nextRunAtStr != nil {
-		_, err := s.db.DB().ExecContext(ctx, `
-			UPDATE probe_configs SET next_run_at = ? WHERE id = ?
-		`, nextRunAtStr, req.ProbeConfigID)
-		if err != nil {
-			slog.Error("failed to update next_run_at", "probe_config_id", req.ProbeConfigID, "error", err)
-		}
 	}
 
 	// Check for status change and send notifications
@@ -421,6 +433,33 @@ func (s *Server) handlePushResult(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+// recordResult runs insert, which stores a new probe result, in a transaction
+// that also clears the probe's acknowledgement if the status has changed.
+func (s *Server) recordResult(ctx context.Context, configID int, status string, insert func(tx *sql.Tx) error) error {
+	tx, err := s.db.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The acknowledged status can differ from the last result's status. If
+	// the new result then has the acknowledged status, it is still a new alarm,
+	// so the acknowledgement ends.
+	// The query reads the last result, so it has to run before the insert.
+	_, err = tx.ExecContext(ctx, `
+		UPDATE probe_configs AS pc SET acknowledged_status = NULL
+		WHERE pc.id = ? AND (pc.acknowledged_status IS NOT ? OR `+lastStatusQuery+` IS NOT ?)
+	`, configID, status, status)
+	if err != nil {
+		return fmt.Errorf("clear acknowledgement: %w", err)
+	}
+
+	if err := insert(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Server) checkStatusChangeAndNotify(ctx context.Context, configID int, newStatus probe.Status, message string) {
@@ -432,7 +471,7 @@ func (s *Server) checkStatusChangeAndNotify(ctx context.Context, configID int, n
 
 	err := s.db.DB().QueryRowContext(ctx, `
 		SELECT pc.name, pc.notification_channels,
-		       (SELECT status FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1 OFFSET 1),
+		       (SELECT status FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1 OFFSET 1),
 		       COALESCE(w.paused, 0)
 		FROM probe_configs pc
 		LEFT JOIN watchers w ON w.id = pc.watcher_id
@@ -524,10 +563,13 @@ func (s *Server) handlePushAlert(w http.ResponseWriter, r *http.Request) {
 
 	// Insert result (no watcher_id for external alerts)
 	dataJSON, _ := json.Marshal(req.Data)
-	_, err = s.db.DB().ExecContext(ctx, `
-		INSERT INTO probe_results (probe_config_id, status, summary, message, data, duration_ms, scheduled_at, executed_at)
-		VALUES (?, ?, NULL, ?, ?, 0, ?, ?)
-	`, configID, req.Status, req.Message, string(dataJSON), now, now)
+	err = s.recordResult(ctx, configID, req.Status, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO probe_results (probe_config_id, status, summary, message, data, duration_ms, scheduled_at, executed_at)
+			VALUES (?, ?, NULL, ?, ?, 0, ?, ?)
+		`, configID, req.Status, req.Message, string(dataJSON), now, now)
+		return err
+	})
 	if err != nil {
 		http.Error(w, "failed to record alert", http.StatusInternalServerError)
 		return

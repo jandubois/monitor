@@ -455,6 +455,16 @@ func (s *Server) handleSetWatcherPaused(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	incidents, err := s.queryIncidents(ctx, `WHERE acknowledged_at IS NULL ORDER BY id DESC`)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	openIncidents := map[int][]Incident{}
+	for _, incident := range incidents {
+		openIncidents[incident.ProbeConfigID] = append(openIncidents[incident.ProbeConfigID], incident)
+	}
+
 	// Build query with optional filters
 	// Use a subquery instead of LATERAL JOIN for SQLite compatibility
 	query := `
@@ -462,16 +472,17 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 		       pc.arguments, pc.interval, pc.timeout_seconds, pc.notification_channels,
 		       pc.watcher_id, w.name as watcher_name, pc.next_run_at, pc.group_path, pc.keywords,
 		       pc.created_at, pc.updated_at,
-		       (SELECT status FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_status,
-		       (SELECT summary FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_summary,
-		       (SELECT message FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_message,
-		       (SELECT executed_at FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_executed_at,
-		       (SELECT metrics FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_metrics,
+		       ` + lastStatusQuery + ` as last_status,
+		       (SELECT summary FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_summary,
+		       (SELECT message FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_message,
+		       (SELECT executed_at FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_executed_at,
+		       (SELECT metrics FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_metrics,
 		       NOT EXISTS (
 		           SELECT 1 FROM watcher_probe_types wpt
 		           JOIN probe_types wpt_pt ON wpt_pt.id = wpt.probe_type_id
 		           WHERE wpt_pt.name = pt.name
-		       ) as orphaned
+		       ) as orphaned,
+		       pc.acknowledged_status
 		FROM probe_configs pc
 		JOIN probe_types pt ON pt.id = pc.probe_type_id
 		LEFT JOIN watchers w ON w.id = pc.watcher_id
@@ -520,7 +531,7 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 		var nextRunAt db.NullTime
 		var createdAt db.NullTime
 		var updatedAt, lastExecutedAt db.NullTime
-		var lastStatus, lastSummary, lastMessage *string
+		var lastStatus, lastSummary, lastMessage, acknowledgedStatus *string
 		var lastMetrics db.JSONMap
 		var orphaned int
 
@@ -530,7 +541,7 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 			&watcherID, &watcherName, &nextRunAt, &groupPath, &keywords,
 			&createdAt, &updatedAt,
 			&lastStatus, &lastSummary, &lastMessage, &lastExecutedAt, &lastMetrics,
-			&orphaned,
+			&orphaned, &acknowledgedStatus,
 		); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -571,6 +582,12 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 			if probe.Status(*lastStatus) == probe.StatusAttention {
 				config["attention_count"] = attentionCount(lastMetrics)
 			}
+			if acknowledgedStatus != nil && *acknowledgedStatus == *lastStatus {
+				config["acknowledged"] = true
+			}
+		}
+		if open := openIncidents[id]; len(open) > 0 {
+			config["incidents"] = open
 		}
 		if lastSummary != nil {
 			config["last_summary"] = *lastSummary
@@ -1162,7 +1179,7 @@ func (s *Server) handleQueryResults(w http.ResponseWriter, r *http.Request) {
 		args = append(args, since)
 	}
 
-	query += " ORDER BY pr.executed_at DESC"
+	query += " ORDER BY pr.executed_at DESC, pr.id DESC"
 
 	if limit != "" {
 		query += " LIMIT ?"
@@ -1240,7 +1257,7 @@ func (s *Server) handleGetResults(w http.ResponseWriter, r *http.Request) {
 		       duration_ms, scheduled_at, executed_at, recorded_at
 		FROM probe_results
 		WHERE probe_config_id = ?
-		ORDER BY executed_at DESC
+		ORDER BY executed_at DESC, id DESC
 		LIMIT 100
 	`, configID)
 	if err != nil {

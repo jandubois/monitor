@@ -79,6 +79,8 @@ type ResultRequest struct {
 	NextRun       string         `json:"next_run,omitempty"`
 	ScheduledAt   time.Time      `json:"scheduled_at"`
 	ExecutedAt    time.Time      `json:"executed_at"`
+
+	Incidents []probe.Incident `json:"incidents,omitempty"`
 }
 
 // ProbeConfigResponse is returned when fetching configs.
@@ -253,6 +255,7 @@ func (w *HTTPResultWriter) WriteResult(ctx context.Context, cfg *ProbeConfig, re
 		NextRun:       result.NextRun,
 		ScheduledAt:   scheduledAt,
 		ExecutedAt:    executedAt,
+		Incidents:     result.Incidents,
 	}
 
 	return w.client.SendResult(ctx, req)

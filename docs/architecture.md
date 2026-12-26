@@ -122,7 +122,8 @@ probe_configs (
     keywords TEXT,                     -- JSON array
     notification_channels TEXT,        -- JSON array of IDs
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    acknowledged_status TEXT           -- alarm status that the user acknowledged, or NULL
 )
 
 -- Probe results
@@ -139,6 +140,18 @@ probe_results (
     scheduled_at TEXT,
     executed_at TEXT,
     recorded_at TEXT
+)
+
+-- Incidents reported by probes
+incidents (
+    id INTEGER PRIMARY KEY,
+    probe_config_id INTEGER REFERENCES probe_configs(id),
+    key TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    url TEXT,
+    first_seen_at TEXT NOT NULL,
+    acknowledged_at TEXT,              -- NULL while the incident is open
+    UNIQUE(probe_config_id, key)
 )
 
 -- Notification channels
@@ -198,6 +211,8 @@ PROBE_PATH=/volume1 PROBE_MIN_FREE_GB=100 disk-space
 - `warning`: Degraded, but not yet a failure
 - `critical`: Immediate action required
 - `unknown`: Could not determine status
+
+A result can also list `incidents`, which stay open until the user acknowledges them. See [Incidents](probes.md#incidents).
 
 **Available probes:** disk-space, command, github, rd-releases, debug
 
@@ -261,6 +276,10 @@ PUT    /api/probe-configs/{id}        # Update config
 DELETE /api/probe-configs/{id}        # Delete config
 POST   /api/probe-configs/{id}/run    # Trigger run
 PUT    /api/probe-configs/{id}/enabled # Enable/disable
+PUT    /api/probe-configs/{id}/acknowledge # Acknowledge the current alarm
+GET    /api/probe-configs/{id}/incidents # List the probe's latest 100 incidents, open and acknowledged
+
+PUT    /api/incidents/{id}/acknowledge # Acknowledge an incident
 
 GET    /api/results                   # Query results (?config_id=, ?status=, ?since=)
 GET    /api/results/{config_id}       # Results for config
@@ -272,6 +291,10 @@ PUT    /api/notification-channels/{id}
 DELETE /api/notification-channels/{id}
 POST   /api/notification-channels/{id}/test
 ```
+
+To acknowledge an alarm, send the status that the user saw, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if the probe's status has changed since. The acknowledgement ends when a result has a different status.
+
+In the list of configs, `acknowledged` is `true` if the user has acknowledged the probe's last status, and `incidents` lists the probe's open incidents. The server omits `acknowledged` when it isn't `true`, and `incidents` when none are open.
 
 ### Push API (Watchers)
 
