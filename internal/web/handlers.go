@@ -1370,7 +1370,8 @@ func (s *Server) handleListNotificationChannels(w http.ResponseWriter, r *http.R
 }
 
 func (s *Server) handleCreateNotificationChannel(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// Finish the change and the reload even if the client disconnects.
+	ctx := context.WithoutCancel(r.Context())
 
 	var req struct {
 		Name    string         `json:"name"`
@@ -1409,7 +1410,8 @@ func (s *Server) handleCreateNotificationChannel(w http.ResponseWriter, r *http.
 }
 
 func (s *Server) handleUpdateNotificationChannel(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// Finish the change and the reload even if the client disconnects.
+	ctx := context.WithoutCancel(r.Context())
 	id, _ := strconv.Atoi(r.PathValue("id"))
 
 	var req struct {
@@ -1446,10 +1448,31 @@ func (s *Server) handleUpdateNotificationChannel(w http.ResponseWriter, r *http.
 }
 
 func (s *Server) handleDeleteNotificationChannel(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// Finish the change and the reload even if the client disconnects.
+	ctx := context.WithoutCancel(r.Context())
 	id, _ := strconv.Atoi(r.PathValue("id"))
 
-	_, err := s.db.DB().ExecContext(ctx, `DELETE FROM notification_channels WHERE id = ?`, id)
+	tx, err := s.db.DB().BeginTx(ctx, nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = tx.ExecContext(ctx, `DELETE FROM notification_channels WHERE id = ?`, id)
+	if err == nil {
+		// SQLite can give the id to a new channel, which would then get the
+		// messages of these probes.
+		_, err = tx.ExecContext(ctx, `
+			UPDATE probe_configs SET notification_channels = (
+				SELECT json_group_array(value) FROM json_each(probe_configs.notification_channels) WHERE value != ?
+			)
+			WHERE EXISTS (SELECT 1 FROM json_each(probe_configs.notification_channels) WHERE value = ?)
+		`, id, id)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

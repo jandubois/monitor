@@ -27,7 +27,8 @@ func NewDispatcher(db *sql.DB) *Dispatcher {
 	}
 }
 
-// LoadChannels loads notification channels from the database.
+// LoadChannels loads notification channels from the database. If that fails, the
+// dispatcher keeps its current channels.
 func (d *Dispatcher) LoadChannels(ctx context.Context) error {
 	rows, err := d.db.QueryContext(ctx, `
 		SELECT id, type, config FROM notification_channels WHERE enabled = 1
@@ -40,7 +41,7 @@ func (d *Dispatcher) LoadChannels(ctx context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	d.channels = make(map[int]Channel)
+	channels := make(map[int]Channel)
 
 	for rows.Next() {
 		var id int
@@ -58,8 +59,12 @@ func (d *Dispatcher) LoadChannels(ctx context.Context) error {
 			continue
 		}
 
-		d.channels[id] = channel
+		channels[id] = channel
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	d.channels = channels
 
 	slog.Info("loaded notification channels", "count", len(d.channels))
 	return nil

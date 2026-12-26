@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -117,6 +118,64 @@ func TestProbeConfigAttentionCount(t *testing.T) {
 		if got := n.probeConfig(t, 1)["attention_count"]; got != tt.want {
 			t.Errorf("status %s, metrics %s: expected attention_count %v, got %v", tt.status, tt.metrics, tt.want, got)
 		}
+	}
+}
+
+func TestChannelChangesFinishAfterClientDisconnects(t *testing.T) {
+	n := newNotificationTest(t)
+	disconnected, cancel := context.WithCancel(context.Background())
+	cancel()
+	change := func(handler http.HandlerFunc, method, id string, enabled bool) {
+		body := fmt.Sprintf(`{"name": "n", "type": "ntfy", "enabled": %t, "config": {"server_url": %q, "topic": "t"}}`, enabled, n.ntfyURL)
+		req := httptest.NewRequestWithContext(disconnected, method, "/", strings.NewReader(body))
+		req.SetPathValue("id", id)
+		handler(httptest.NewRecorder(), req)
+	}
+
+	n.exec(t, `UPDATE probe_configs SET notification_channels = '[2]' WHERE id = 1`)
+	change(n.server.handleCreateNotificationChannel, "POST", "", false)
+	change(n.server.handleUpdateNotificationChannel, "PUT", "2", true)
+	n.pushResult(t, 0, "critical", "null")
+	n.expectNotification(t, "[critical] Probe")
+
+	change(n.server.handleDeleteNotificationChannel, "DELETE", "2", false)
+	var channels int
+	if err := n.server.db.DB().QueryRow(`SELECT COUNT(*) FROM notification_channels`).Scan(&channels); err != nil {
+		t.Fatal(err)
+	}
+	if channels != 1 {
+		t.Errorf("expected 1 channel after the deletion, got %d", channels)
+	}
+}
+
+func TestFailedLoadKeepsChannels(t *testing.T) {
+	n := newNotificationTest(t)
+	// Reading this view fails at channel 0, before channel 1.
+	n.exec(t, `ALTER TABLE notification_channels RENAME TO channels`)
+	n.exec(t, `INSERT INTO channels (id, name, type, config) VALUES (-1, 'n', 'ntfy', '{}'), (0, 'n', 'ntfy', 'invalid')`)
+	n.exec(t, `CREATE VIEW notification_channels AS SELECT id, name, type, json(config) AS config, enabled FROM channels`)
+
+	if err := n.server.dispatcher.LoadChannels(context.Background()); err == nil {
+		t.Error("expected an error")
+	}
+	n.pushResult(t, 0, "critical", "null")
+	n.expectNotification(t, "[critical] Probe")
+}
+
+func TestDeletedChannelIsRemovedFromProbes(t *testing.T) {
+	n := newNotificationTest(t)
+	n.exec(t, `INSERT INTO probe_configs (id, probe_type_id, watcher_id, name, interval, notification_channels) VALUES
+		(3, 1, 1, 'P', '1h', '[11,1,2]'), (4, 1, 1, 'P', '1h', '[2,11]'), (5, 1, 1, 'P', '1h', 'null')`)
+	n.expectStatus(t, http.StatusNoContent, "DELETE", "/api/notification-channels/1", "")
+
+	var got string
+	if err := n.server.db.DB().QueryRow(`
+		SELECT group_concat(id || ':' || COALESCE(notification_channels, 'NULL'), ' ') FROM probe_configs
+	`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "1:[] 2:NULL 3:[11,2] 4:[2,11] 5:null"; got != want {
+		t.Errorf("expected %s, got %s", want, got)
 	}
 }
 
