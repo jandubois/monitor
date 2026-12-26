@@ -4,8 +4,9 @@ import { api } from '../api/client';
 import { ProbeRow } from '../components/ProbeRow';
 import { ProbeConfigForm } from '../components/ProbeConfigForm';
 import { WatchersGroup } from '../components/WatchersGroup';
+import { isAcknowledged } from '../utils/alarms';
 import { COLOR_PALETTE, getColorByIndex } from '../utils/keywordColors';
-import type { ProbeConfig } from '../api/types';
+import type { ProbeConfig, ProbeStatus } from '../api/types';
 
 const COLLAPSED_GROUPS_KEY = 'dashboard-collapsed-groups';
 
@@ -177,6 +178,25 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
     },
   });
 
+  // Refetch after an error too, because a 409 means that the probe's status has changed.
+  const refetchConfigs = () => queryClient.invalidateQueries({ queryKey: ['probeConfigs'] });
+
+  const acknowledgeMutation = useMutation({
+    mutationFn: ({ id, status }: { id: number; status: ProbeStatus }) =>
+      api.acknowledgeProbe(id, status),
+    onSettled: refetchConfigs,
+  });
+
+  const unacknowledgeMutation = useMutation({
+    mutationFn: (id: number) => api.unacknowledgeProbe(id),
+    onSettled: refetchConfigs,
+  });
+
+  const acknowledgeIncidentMutation = useMutation({
+    mutationFn: (id: number) => api.acknowledgeIncident(id),
+    onSettled: refetchConfigs,
+  });
+
   const renameGroupMutation = useMutation({
     mutationFn: ({ oldName, newName }: { oldName: string; newName: string }) =>
       api.renameGroup(oldName, newName),
@@ -239,10 +259,12 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
   });
 
   const sortedConfigs = filteredConfigs?.sort((a, b) => {
-    const statusOrder = { critical: 0, warning: 1, unknown: 2, attention: 3, ok: 4 };
-    const aOrder = a.status ? statusOrder[a.status] : 5;
-    const bOrder = b.status ? statusOrder[b.status] : 5;
-    return aOrder - bOrder;
+    const statusOrder = { critical: 0, warning: 1, unknown: 2, attention: 3, acknowledged: 4, ok: 5 };
+    const order = (config: ProbeConfig) => {
+      const status = isAcknowledged(config) ? 'acknowledged' : config.status;
+      return status ? statusOrder[status] : 6;
+    };
+    return order(a) - order(b);
   });
 
   // Group configs by group_path or watcher
@@ -362,7 +384,7 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
             const statusCounts = groupProbes.reduce(
               (acc, c) => {
                 if (!c.enabled) return acc; // Don't count paused probes in status
-                const status = c.status || 'unknown';
+                const status = isAcknowledged(c) ? 'acknowledged' : c.status || 'unknown';
                 const count = status === 'attention' ? c.attention_count ?? 1 : 1;
                 acc[status] = (acc[status] || 0) + count;
                 return acc;
@@ -400,6 +422,9 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
                       )}
                       {statusCounts.unknown > 0 && (
                         <span className="text-gray-500">{statusCounts.unknown} unknown</span>
+                      )}
+                      {statusCounts.acknowledged > 0 && (
+                        <span className="text-gray-500">{statusCounts.acknowledged} acknowledged</span>
                       )}
                       {pausedCount > 0 && (
                         <span className="text-gray-400">{pausedCount} paused</span>
@@ -445,6 +470,9 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
                           }
                         }}
                         onKeywordClick={setSelectedKeyword}
+                        onAcknowledge={(status) => acknowledgeMutation.mutate({ id: config.id, status })}
+                        onUnacknowledge={() => unacknowledgeMutation.mutate(config.id)}
+                        onAcknowledgeIncident={(id) => acknowledgeIncidentMutation.mutate(id)}
                       />
                     ))}
                   </div>

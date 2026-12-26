@@ -242,7 +242,7 @@ The system uses separate tokens for users and watchers:
 
 **Limited user token** (`LIMITED_TOKEN` environment variable or `--limited-token`, optional)
 - For apps that shouldn't hold the admin token, which can create `command` probes and so run shell commands on the watchers
-- Can read probes, results, and watchers, acknowledge alarms, and run existing probes
+- Can read probes, results, and watchers, acknowledge alarms, undo an acknowledgement, and run existing probes
 - Gets 403 from all other user endpoints
 - Must differ from `AUTH_TOKEN`, or the server refuses to start
 
@@ -285,6 +285,7 @@ DELETE /api/probe-configs/{id}        # Delete config
 POST   /api/probe-configs/{id}/run    # * Trigger run
 PUT    /api/probe-configs/{id}/enabled # Enable/disable
 PUT    /api/probe-configs/{id}/acknowledge # * Acknowledge the current alarm
+DELETE /api/probe-configs/{id}/acknowledge # * Undo that acknowledgement
 GET    /api/probe-configs/{id}/incidents # * List the probe's latest 100 incidents, open and acknowledged
 
 PUT    /api/incidents/{id}/acknowledge # * Acknowledge an incident
@@ -299,7 +300,7 @@ DELETE /api/notification-channels/{id}
 POST   /api/notification-channels/{id}/test
 ```
 
-To acknowledge an alarm, send the probe's `condition_status`, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if `condition_status` has changed since. The acknowledgement ends when a result has a different status. If the status came from the probe being overdue (rule 3 below), it ends with the next result.
+To acknowledge an alarm, send the probe's `condition_status`, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if `condition_status` has changed since. The acknowledgement ends when a result has a different status. If the status came from the probe being overdue (rule 3 below), it ends with the next result. A `DELETE` request ends the acknowledgement right away, and succeeds even if there isn't one. The acknowledgement of an incident can't be undone.
 
 `GET /api/probe-configs` and `GET /api/probe-configs/{id}` return each probe's settings, its last result, and these fields:
 

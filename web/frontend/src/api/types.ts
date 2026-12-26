@@ -58,6 +58,15 @@ export interface OutputSchema {
   data?: Record<string, DataSpec>;
 }
 
+export interface Incident {
+  id: number;
+  key: string;
+  summary: string;
+  url?: string;
+  first_seen_at: string;
+  acknowledged_at?: string;
+}
+
 export interface ProbeConfig {
   id: number;
   probe_type_id: number;
@@ -77,7 +86,11 @@ export interface ProbeConfig {
   updated_at: string | null;
   last_status?: ProbeStatus;
   status?: ProbeStatus;
+  condition_status?: ProbeStatus;
   overdue?: boolean;
+  acknowledged?: boolean;
+  alarm?: boolean;
+  incidents?: Incident[];
   attention_count?: number;
   last_summary?: string;
   last_message?: string;

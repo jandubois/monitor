@@ -19,16 +19,17 @@ func TestLimitedToken(t *testing.T) {
 
 	// Request bodies of the routes that accept the limited token
 	allowed := map[string]string{
-		"GET /api/probe-configs":                  "",
-		"GET /api/probe-configs/{id}":             "",
-		"GET /api/probe-configs/{id}/incidents":   "",
-		"GET /api/results":                        "",
-		"GET /api/results/{config_id}":            "",
-		"GET /api/watchers":                       "",
-		"GET /api/watchers/{id}":                  "",
-		"PUT /api/probe-configs/{id}/acknowledge": `{"status": "critical"}`,
-		"PUT /api/incidents/{id}/acknowledge":     "",
-		"POST /api/probe-configs/{id}/run":        "",
+		"GET /api/probe-configs":                     "",
+		"GET /api/probe-configs/{id}":                "",
+		"GET /api/probe-configs/{id}/incidents":      "",
+		"GET /api/results":                           "",
+		"GET /api/results/{config_id}":               "",
+		"GET /api/watchers":                          "",
+		"GET /api/watchers/{id}":                     "",
+		"PUT /api/probe-configs/{id}/acknowledge":    `{"status": "critical"}`,
+		"DELETE /api/probe-configs/{id}/acknowledge": "",
+		"PUT /api/incidents/{id}/acknowledge":        "",
+		"POST /api/probe-configs/{id}/run":           "",
 	}
 
 	// http.ServeMux can't list its patterns, so take them from the source.

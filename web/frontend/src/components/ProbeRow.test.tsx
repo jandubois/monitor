@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { ProbeRow } from './ProbeRow';
 import type { ProbeConfig } from '../api/types';
 
@@ -61,5 +62,67 @@ describe('ProbeRow status color', () => {
     const { container } = render(<ProbeRow config={makeConfig({ last_status: 'ok', status })} />);
 
     expect(container.querySelector(`.${color}`)).toBeInTheDocument();
+  });
+});
+
+describe('ProbeRow acknowledgement', () => {
+  const incident = { id: 7, key: 'k', summary: 'Merged a held PR', first_seen_at: '2024-01-15T12:00:00Z' };
+  const alarm = { status: 'critical', condition_status: 'critical', alarm: true } as const;
+  const acknowledged = { status: 'critical', condition_status: 'critical', acknowledged: true } as const;
+
+  it.each<[string, Partial<ProbeConfig>, string[], 'dot' | 'ring']>([
+    ['an unacknowledged alarm', alarm, ['Acknowledge'], 'dot'],
+    ['an acknowledged alarm', acknowledged, ['Undo acknowledgement'], 'ring'],
+    ['an acknowledged alarm and an open incident', { ...acknowledged, alarm: true, incidents: [incident] }, ['Undo acknowledgement'], 'dot'],
+    ['only an open incident', { ...alarm, condition_status: 'ok', incidents: [incident] }, [], 'dot'],
+    ['a paused probe', { ...acknowledged, enabled: false }, [], 'dot'],
+  ])('shows the buttons, dot and tag for %s', (_name, overrides, buttons, marker) => {
+    const { container } = render(<ProbeRow config={makeConfig(overrides)} />);
+
+    const titles = screen.getAllByRole('button').map(b => b.title);
+    expect(titles.filter(t => /acknowledge/i.test(t))).toEqual(buttons);
+    expect(titles.indexOf('Details')).toBe(buttons.length);
+    expect(container.querySelectorAll('.bg-red-500')).toHaveLength(marker === 'dot' ? 1 : 0);
+    expect(container.querySelectorAll('.border-red-500')).toHaveLength(marker === 'ring' ? 1 : 0);
+    expect(screen.queryAllByText('acknowledged')).toHaveLength(marker === 'ring' ? 1 : 0);
+  });
+
+  it('does not offer to acknowledge an ok probe', () => {
+    render(<ProbeRow config={makeConfig({ status: 'ok', condition_status: 'ok' })} />);
+
+    expect(screen.queryByTitle(/acknowledge/i)).not.toBeInTheDocument();
+  });
+
+  it('sends the status of the condition when an incident is open too', async () => {
+    const onAcknowledge = vi.fn();
+    render(<ProbeRow config={makeConfig({ ...alarm, condition_status: 'warning', incidents: [incident] })} onAcknowledge={onAcknowledge} />);
+
+    await userEvent.click(screen.getByTitle('Acknowledge'));
+
+    expect(onAcknowledge).toHaveBeenCalledExactlyOnceWith('warning');
+  });
+
+  it('acknowledges the incident on the clicked line', async () => {
+    const onAcknowledgeIncident = vi.fn();
+    const incidents = [incident, { ...incident, id: 8, summary: 'Failed write' }];
+    render(<ProbeRow config={makeConfig({ ...alarm, incidents })} onAcknowledgeIncident={onAcknowledgeIncident} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Acknowledge Failed write' }));
+
+    expect(onAcknowledgeIncident).toHaveBeenCalledExactlyOnceWith(8);
+  });
+
+  it.each([
+    ['https://example.com/a', 'https://example.com/a'],
+    ['http://example.com/a', 'http://example.com/a'],
+    ['javascript:alert(1)', undefined],
+    ['/relative', undefined],
+    [undefined, undefined],
+  ])('shows the incident summary as plain text, and links the URL %s to %s', (url, href) => {
+    render(<ProbeRow config={makeConfig({ ...alarm, incidents: [{ ...incident, summary: '<b>*Merged*</b>', url }] })} />);
+
+    expect(screen.getByText('<b>*Merged*</b>')).toBeInTheDocument();
+    const links = screen.queryAllByRole<HTMLAnchorElement>('link');
+    expect(links.map(a => [a.getAttribute('href'), a.target])).toEqual(href ? [[href, '_blank']] : []);
   });
 });

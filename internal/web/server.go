@@ -121,6 +121,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/probe-configs/{id}/run", s.requireLimitedAuth(http.HandlerFunc(s.handleRunProbeConfig)))
 	mux.Handle("PUT /api/probe-configs/{id}/enabled", s.requireAuth(http.HandlerFunc(s.handleSetProbeEnabled)))
 	mux.Handle("PUT /api/probe-configs/{id}/acknowledge", s.requireLimitedAuth(http.HandlerFunc(s.handleAcknowledgeProbe)))
+	mux.Handle("DELETE /api/probe-configs/{id}/acknowledge", s.requireLimitedAuth(http.HandlerFunc(s.handleUnacknowledgeProbe)))
 	mux.Handle("GET /api/probe-configs/{id}/incidents", s.requireLimitedAuth(http.HandlerFunc(s.handleListIncidents)))
 	mux.Handle("PUT /api/incidents/{id}/acknowledge", s.requireLimitedAuth(http.HandlerFunc(s.handleAcknowledgeIncident)))
 	mux.Handle("PUT /api/groups", s.requireAuth(http.HandlerFunc(s.handleRenameGroup)))

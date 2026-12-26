@@ -8,6 +8,8 @@ import type {
   WatcherDetail,
   ProbeConfigFilters,
   WatcherEvent,
+  Incident,
+  ProbeStatus,
 } from './types';
 
 class ApiClient {
@@ -198,6 +200,29 @@ class ApiClient {
     return this.request(`/probe-configs/${id}/enabled`, {
       method: 'PUT',
       body: JSON.stringify({ enabled }),
+    });
+  }
+
+  async acknowledgeProbe(id: number, status: ProbeStatus): Promise<void> {
+    return this.request(`/probe-configs/${id}/acknowledge`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  async unacknowledgeProbe(id: number): Promise<void> {
+    return this.request(`/probe-configs/${id}/acknowledge`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getIncidents(configId: number): Promise<Incident[]> {
+    return this.request(`/probe-configs/${configId}/incidents`);
+  }
+
+  async acknowledgeIncident(id: number): Promise<void> {
+    return this.request(`/incidents/${id}/acknowledge`, {
+      method: 'PUT',
     });
   }
 

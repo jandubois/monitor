@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
-import type { ProbeConfig } from '../api/types';
+import type { ProbeConfig, ProbeStatus } from '../api/types';
+import { canAcknowledge, isAcknowledged } from '../utils/alarms';
 import { getColorByIndex } from '../utils/keywordColors';
+import { AcknowledgeIncidentButton, IncidentSummary } from './Incident';
 
 interface ProbeRowProps {
   config: ProbeConfig;
@@ -15,6 +17,9 @@ interface ProbeRowProps {
   onPauseToggle?: () => void;
   onDelete?: () => void;
   onKeywordClick?: (keyword: string) => void;
+  onAcknowledge?: (status: ProbeStatus) => void;
+  onUnacknowledge?: () => void;
+  onAcknowledgeIncident?: (id: number) => void;
 }
 
 function formatRelativeTime(dateStr: string | undefined): string {
@@ -63,6 +68,16 @@ function getStatusColor(status: string | undefined): string {
   }
 }
 
+function getStatusRingColor(status: string | undefined): string {
+  switch (status) {
+    case 'ok': return 'border-green-500';
+    case 'attention': return 'border-blue-500';
+    case 'warning': return 'border-yellow-500';
+    case 'critical': return 'border-red-500';
+    default: return 'border-gray-400';
+  }
+}
+
 // Icon components
 function ChevronIcon({ expanded }: { expanded: boolean }) {
   return (
@@ -73,6 +88,22 @@ function ChevronIcon({ expanded }: { expanded: boolean }) {
       viewBox="0 0 24 24"
     >
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+    </svg>
+  );
+}
+
+function UndoIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
     </svg>
   );
 }
@@ -135,20 +166,24 @@ function TrashIcon() {
   );
 }
 
-export function ProbeRow({ config, keywordColors = {}, secondaryLabel, isRunning, onClick, onEdit, onRerun, onPauseToggle, onDelete, onKeywordClick }: ProbeRowProps) {
+export function ProbeRow({ config, keywordColors = {}, secondaryLabel, isRunning, onClick, onEdit, onRerun, onPauseToggle, onDelete, onKeywordClick, onAcknowledge, onUnacknowledge, onAcknowledgeIncident }: ProbeRowProps) {
   const isPaused = !config.enabled;
   const [isExpanded, setIsExpanded] = useState(false);
   const summary = config.last_summary || config.last_message?.split('\n')[0] || '';
   const hasDetails = config.last_message && config.last_message !== summary;
   const probeIsOverdue = !isRunning && !!config.overdue;
+  const showAcknowledged = isAcknowledged(config);
 
   return (
     <div className={`border-b border-gray-300 ${isPaused ? 'opacity-50' : ''}`}>
       {/* Line 1: Name and timing */}
       <div className="flex items-center justify-between px-3 py-1.5">
         <div className="flex items-center gap-2 min-w-0">
-          <div className={`w-2 h-2 rounded-full flex-shrink-0 ${getStatusColor(config.status)}`} />
+          <div className={`w-2 h-2 rounded-full flex-shrink-0 ${showAcknowledged ? `border-2 ${getStatusRingColor(config.status)}` : getStatusColor(config.status)}`} />
           <span className="font-medium text-gray-900 truncate">{config.name}</span>
+          {showAcknowledged && (
+            <span className="text-xs px-1 py-0.5 bg-gray-200 text-gray-500 rounded">acknowledged</span>
+          )}
           {config.orphaned && (
             <span className="text-xs px-1 py-0.5 bg-red-100 text-red-600 rounded" title="No watcher provides this probe type">orphaned</span>
           )}
@@ -203,6 +238,24 @@ export function ProbeRow({ config, keywordColors = {}, secondaryLabel, isRunning
           <span className="text-sm text-gray-600 truncate">{summary}</span>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0 ml-2">
+          {canAcknowledge(config) && (
+            <button
+              onClick={() => onAcknowledge?.(config.condition_status!)}
+              className="p-1 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded"
+              title="Acknowledge"
+            >
+              <CheckIcon />
+            </button>
+          )}
+          {config.enabled && config.acknowledged && (
+            <button
+              onClick={onUnacknowledge}
+              className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded"
+              title="Undo acknowledgement"
+            >
+              <UndoIcon />
+            </button>
+          )}
           <button
             onClick={onClick}
             className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded"
@@ -259,6 +312,19 @@ export function ProbeRow({ config, keywordColors = {}, secondaryLabel, isRunning
           </button>
         </div>
       </div>
+
+      {/* Open incidents */}
+      {config.incidents?.map(incident => (
+        <div key={incident.id} className="flex items-center justify-between px-3 pb-1.5">
+          <div className="flex items-start gap-2 min-w-0">
+            <span className="text-sm font-bold text-red-600">!</span>
+            <IncidentSummary incident={incident} />
+          </div>
+          <div className="flex-shrink-0 ml-2">
+            <AcknowledgeIncidentButton incident={incident} onClick={() => onAcknowledgeIncident?.(incident.id)} />
+          </div>
+        </div>
+      ))}
 
       {/* Expanded details */}
       {isExpanded && config.last_message && (

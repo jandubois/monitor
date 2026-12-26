@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
+import { AcknowledgeIncidentButton, IncidentSummary } from '../components/Incident';
 import { ProbeConfigForm } from '../components/ProbeConfigForm';
 import type { ProbeConfig, ProbeResult } from '../api/types';
 
@@ -39,20 +40,37 @@ export function ProbeDetail({ config: initialConfig, onBack, onConfigUpdated }: 
     refetchInterval: 30000,
   });
 
+  const { data: incidents } = useQuery({
+    queryKey: ['probeIncidents', config.id],
+    queryFn: () => api.getIncidents(config.id),
+    refetchInterval: 30000,
+  });
+
   const { data: watchers } = useQuery({
     queryKey: ['watchers'],
     queryFn: () => api.getWatchers(),
     enabled: showEditForm,
   });
 
-  const handleSaved = async () => {
-    setShowEditForm(false);
-    // Refresh the config data
+  const refreshConfig = async () => {
     const updatedConfig = await api.getProbeConfig(config.id);
     setConfig(updatedConfig);
     onConfigUpdated?.(updatedConfig);
     queryClient.invalidateQueries({ queryKey: ['probeConfigs'] });
   };
+
+  const handleSaved = async () => {
+    setShowEditForm(false);
+    await refreshConfig();
+  };
+
+  const acknowledgeIncidentMutation = useMutation({
+    mutationFn: (id: number) => api.acknowledgeIncident(id),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['probeIncidents', config.id] });
+      return refreshConfig();
+    },
+  });
 
   const chartData = results
     ?.slice(0, 50)
@@ -123,6 +141,32 @@ export function ProbeDetail({ config: initialConfig, onBack, onConfigUpdated }: 
           </div>
         )}
       </div>
+
+      {incidents && incidents.length > 0 && (
+        <div className="bg-white rounded-lg shadow mb-6 border border-gray-200">
+          <h2 className="text-lg font-semibold p-4 border-b">Incidents</h2>
+          <div className="divide-y">
+            {incidents.map((incident) => (
+              <div key={incident.id} className="p-4 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <IncidentSummary incident={incident} />
+                  <div className="mt-1 text-xs text-gray-400">First seen {formatDate(incident.first_seen_at)}</div>
+                </div>
+                <div className="flex-shrink-0">
+                  {incident.acknowledged_at ? (
+                    <span className="text-xs text-gray-400">Acknowledged {formatDate(incident.acknowledged_at)}</span>
+                  ) : (
+                    <AcknowledgeIncidentButton
+                      incident={incident}
+                      onClick={() => acknowledgeIncidentMutation.mutate(incident.id)}
+                    />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {chartData && chartData.length > 0 && (
         <div className="bg-white rounded-lg shadow p-6 mb-6 border border-gray-200">

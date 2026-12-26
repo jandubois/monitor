@@ -29,7 +29,7 @@ func init() {
 	webCmd.Flags().String("name", "", "Server name for display (defaults to hostname)")
 	webCmd.Flags().Int("port", 8080, "Port to listen on")
 	webCmd.Flags().String("auth-token", "", "Authentication token (or AUTH_TOKEN env)")
-	webCmd.Flags().String("limited-token", "", "Optional second token, which can only read probes, results, and watchers, acknowledge alarms, and run existing probes (or LIMITED_TOKEN env)")
+	webCmd.Flags().String("limited-token", "", "Optional second token, which can only read probes, results, and watchers, acknowledge alarms, undo an acknowledgement, and run existing probes (or LIMITED_TOKEN env)")
 	webCmd.Flags().Duration("connection-threshold", 2*time.Minute, "Duration before marking a watcher as disconnected (0 to disable)")
 }
 

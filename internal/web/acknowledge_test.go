@@ -156,6 +156,19 @@ func TestFailedIncidentRejectsWholeResult(t *testing.T) {
 	a.expectAcknowledged(t, true)
 }
 
+func TestUndoAcknowledgement(t *testing.T) {
+	a := newAPITest(t)
+	a.pushResult(t, 0, "critical", "null")
+	a.acknowledge(t, "critical")
+	a.expectState(t, "status=critical condition_status=critical acknowledged=true")
+	// The second call has nothing to undo.
+	for range 2 {
+		a.expectStatus(t, http.StatusOK, "DELETE", "/api/probe-configs/1/acknowledge", "")
+		a.expectState(t, "status=critical condition_status=critical alarm=true")
+	}
+	a.expectStatus(t, http.StatusNotFound, "DELETE", "/api/probe-configs/99/acknowledge", "")
+}
+
 func TestAcknowledgeErrors(t *testing.T) {
 	a := newAPITest(t)
 	a.pushResult(t, 0, "warning", "null")
