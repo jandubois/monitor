@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strconv"
@@ -133,7 +134,8 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 }
 
 // TriggerImmediate runs a probe immediately with fresh config, unless a run with
-// that config has already started.
+// that config has already started. It returns an error, and doesn't run anything,
+// if it can't load the config or this watcher doesn't schedule the probe.
 // Execution happens asynchronously; this returns immediately after scheduling.
 func (s *Scheduler) TriggerImmediate(ctx context.Context, configIDStr string) error {
 	configID, err := strconv.Atoi(configIDStr)
@@ -146,7 +148,7 @@ func (s *Scheduler) TriggerImmediate(ctx context.Context, configIDStr string) er
 
 	// Reload configs to get the latest changes before executing
 	if err := s.Reload(ctx); err != nil {
-		slog.Warn("failed to reload before trigger", "error", err)
+		return fmt.Errorf("reload before trigger: %w", err)
 	}
 
 	s.mu.Lock()
@@ -154,7 +156,7 @@ func (s *Scheduler) TriggerImmediate(ctx context.Context, configIDStr string) er
 
 	cfg, ok := s.configs[configID]
 	if !ok {
-		return nil // Config not assigned to this watcher
+		return fmt.Errorf("probe %d isn't scheduled on this watcher", configID)
 	}
 
 	// If the timer has already fired, the probe is running or about to run, and

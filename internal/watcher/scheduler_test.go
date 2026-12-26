@@ -7,9 +7,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jandubois/monitor/internal/config"
 )
 
 // schedulerTest is a scheduler for one probe, with a fake web service.
@@ -148,6 +151,42 @@ func TestTriggerRunsProbeOnce(t *testing.T) {
 			time.Sleep(1300 * time.Millisecond)
 			if got := s.runs(t); got != 1 {
 				t.Errorf("got %d runs, want 1", got)
+			}
+		})
+	}
+}
+
+func TestTriggerFails(t *testing.T) {
+	t.Parallel()
+	stopped := httptest.NewServer(nil)
+	stopped.Close()
+
+	for _, tt := range []struct{ name, id, webURL, want string }{
+		{"reload fails", "1", stopped.URL, "reload before trigger"},
+		{"probe of another watcher", "2", "", "probe 2 isn't scheduled on this watcher"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newSchedulerTest(t, recordRun+`echo '{"status":"ok"}'`, "1h", time.Now().Add(time.Hour))
+			if err := s.scheduler.Reload(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if tt.webURL != "" {
+				s.scheduler.client = NewClient(tt.webURL, "token")
+			}
+
+			w := &Watcher{config: &config.WatcherConfig{AuthToken: "token"}, scheduler: s.scheduler}
+			req := httptest.NewRequest("POST", "/trigger/"+tt.id, nil)
+			req.Header.Set("Authorization", "Bearer token")
+			rec := httptest.NewRecorder()
+			w.createAPIServer().Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), tt.want) {
+				t.Errorf("got %d %s, want status 500 and %q", rec.Code, rec.Body, tt.want)
+			}
+
+			time.Sleep(300 * time.Millisecond)
+			if got := s.runs(t); got != 0 {
+				t.Errorf("got %d runs, want 0", got)
 			}
 		})
 	}
