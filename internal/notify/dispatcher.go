@@ -87,6 +87,9 @@ func (d *Dispatcher) createChannel(channelType string, configJSON []byte) (Chann
 func (d *Dispatcher) NotifyStatusChange(ctx context.Context, channelIDs []int, change *StatusChange) {
 	msg := FormatStatusChange(change)
 
+	// The caller's request usually ends before the channels have sent the message.
+	ctx = context.WithoutCancel(ctx)
+
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 
