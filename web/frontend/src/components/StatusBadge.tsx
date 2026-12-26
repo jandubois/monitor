@@ -7,6 +7,7 @@ interface StatusBadgeProps {
 
 const statusColors: Record<ProbeStatus, string> = {
   ok: 'bg-green-500',
+  attention: 'bg-blue-500',
   warning: 'bg-yellow-500',
   critical: 'bg-red-500',
   unknown: 'bg-gray-500',

@@ -190,7 +190,7 @@ Test probe for debugging and development. Simulates various failure modes.
 
 | Parameter | Required | Default | Description |
 |-----------|----------|---------|-------------|
-| `mode` | No | `ok` | Behavior: `ok`, `warning`, `critical`, `timeout`, `crash`, `error` |
+| `mode` | No | `ok` | Behavior: `ok`, `attention`, `warning`, `critical`, `timeout`, `crash`, `error` |
 | `message` | No | — | Custom message to return |
 | `delay_ms` | No | 0 | Milliseconds to wait before responding |
 
@@ -204,3 +204,9 @@ Test probe for debugging and development. Simulates various failure modes.
 ```
 
 This configuration simulates a probe that hangs for 2 minutes, useful for testing timeout handling.
+
+### Metrics
+
+| Metric | Unit | Description |
+|--------|------|-------------|
+| `attention_count` | count | Items waiting, always 1 (mode `attention` only) |

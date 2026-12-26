@@ -239,9 +239,9 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
   });
 
   const sortedConfigs = filteredConfigs?.sort((a, b) => {
-    const statusOrder = { critical: 0, warning: 1, unknown: 2, ok: 3 };
-    const aOrder = a.last_status ? statusOrder[a.last_status] : 4;
-    const bOrder = b.last_status ? statusOrder[b.last_status] : 4;
+    const statusOrder = { critical: 0, warning: 1, unknown: 2, attention: 3, ok: 4 };
+    const aOrder = a.last_status ? statusOrder[a.last_status] : 5;
+    const bOrder = b.last_status ? statusOrder[b.last_status] : 5;
     return aOrder - bOrder;
   });
 
@@ -363,7 +363,8 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
               (acc, c) => {
                 if (!c.enabled) return acc; // Don't count paused probes in status
                 const status = c.last_status || 'unknown';
-                acc[status] = (acc[status] || 0) + 1;
+                const count = status === 'attention' ? c.attention_count ?? 1 : 1;
+                acc[status] = (acc[status] || 0) + count;
                 return acc;
               },
               {} as Record<string, number>
@@ -387,6 +388,9 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
                     <div className="flex gap-2 text-xs">
                       {statusCounts.ok > 0 && (
                         <span className="text-green-600">{statusCounts.ok} ok</span>
+                      )}
+                      {statusCounts.attention > 0 && (
+                        <span className="text-blue-600">{statusCounts.attention} attention</span>
                       )}
                       {statusCounts.warning > 0 && (
                         <span className="text-yellow-600">{statusCounts.warning} warning</span>

@@ -170,7 +170,7 @@ Probes output JSON to stdout:
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `status` | Yes | One of: `ok`, `warning`, `critical`, `unknown` |
+| `status` | Yes | One of: `ok`, `attention`, `warning`, `critical`, `unknown` |
 | `summary` | No | One-line text for collapsed view; defaults to first line of `message` |
 | `message` | Yes | Full status text for expanded view |
 | `metrics` | No | Numeric values for graphing/alerting |
@@ -182,9 +182,20 @@ Probes output JSON to stdout:
 | Status | Meaning |
 |--------|---------|
 | `ok` | Check passed |
-| `warning` | Degraded state, attention needed |
+| `attention` | Someone is waiting for the user, but nothing is broken |
+| `warning` | Degraded state, not yet a failure |
 | `critical` | Failure, immediate action required |
 | `unknown` | Check could not complete (error, timeout) |
+
+A probe that returns `attention` should report the number of waiting items as the metric `attention_count`. The dashboard adds up these counts for each group. A probe without the metric counts as one item.
+
+```json
+{
+  "status": "attention",
+  "message": "3 reviews are waiting for you",
+  "metrics": {"attention_count": 3}
+}
+```
 
 ### Error Handling
 

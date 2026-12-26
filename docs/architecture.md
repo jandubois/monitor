@@ -130,7 +130,7 @@ probe_results (
     id INTEGER PRIMARY KEY,
     probe_config_id INTEGER REFERENCES probe_configs(id),
     watcher_id INTEGER REFERENCES watchers(id),
-    status TEXT NOT NULL,              -- 'ok', 'warning', 'critical', 'unknown'
+    status TEXT NOT NULL,              -- 'ok', 'attention', 'warning', 'critical', 'unknown'
     message TEXT,
     metrics TEXT,                      -- JSON
     data TEXT,                         -- JSON
@@ -193,10 +193,11 @@ PROBE_PATH=/volume1 PROBE_MIN_FREE_GB=100 disk-space
 ```
 
 **Status values:**
-- `ok` — Normal operation
-- `warning` — Attention needed
-- `critical` — Immediate action required
-- `unknown` — Could not determine status
+- `ok`: Normal operation
+- `attention`: Someone is waiting for the user, but nothing is broken
+- `warning`: Degraded, but not yet a failure
+- `critical`: Immediate action required
+- `unknown`: Could not determine status
 
 **Available probes:** disk-space, command, github, rd-releases, debug
 
@@ -339,8 +340,10 @@ Watcher endpoints use per-watcher token authentication.
 
 **Triggers:**
 - Status change (ok→warning, ok→critical, etc.)
-- Recovery (critical→ok, warning→ok)
+- Recovery (critical→ok, warning→ok, critical→attention, warning→attention)
 - External alerts (always notify on critical)
+
+Other changes to `attention` don't send a notification, and neither does attention→ok.
 
 ## Deployment
 

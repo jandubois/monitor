@@ -61,12 +61,13 @@ func newNotificationTest(t *testing.T) *notificationTest {
 }
 
 // pushResult reports a probe result executed the given number of minutes after a fixed start time.
-func (n *notificationTest) pushResult(t *testing.T, minute int, status string) {
+// metrics is a JSON object or null.
+func (n *notificationTest) pushResult(t *testing.T, minute int, status, metrics string) {
 	t.Helper()
 
 	executedAt := time.Date(2026, 1, 1, 0, minute, 0, 0, time.UTC).Format(time.RFC3339)
-	body := fmt.Sprintf(`{"probe_config_id": 1, "status": %q, "message": "m", "scheduled_at": %q, "executed_at": %q}`,
-		status, executedAt, executedAt)
+	body := fmt.Sprintf(`{"probe_config_id": 1, "status": %q, "message": "m", "metrics": %s, "scheduled_at": %q, "executed_at": %q}`,
+		status, metrics, executedAt, executedAt)
 	req, err := http.NewRequest("POST", n.api.URL+"/api/push/result", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -82,16 +83,80 @@ func (n *notificationTest) pushResult(t *testing.T, minute int, status string) {
 	}
 }
 
-func TestNotificationOutlivesRequest(t *testing.T) {
-	n := newNotificationTest(t)
-	n.pushResult(t, 0, "critical")
+// expectNotification fails the test unless the next notification has the given title.
+func (n *notificationTest) expectNotification(t *testing.T, want string) {
+	t.Helper()
 
 	select {
 	case title := <-n.received:
-		if title != "[critical] Probe" {
-			t.Errorf("expected title '[critical] Probe', got %q", title)
+		if title != want {
+			t.Fatalf("expected title %q, got %q", want, title)
 		}
 	case <-time.After(notificationTestTimeout):
-		t.Fatal("notification was not delivered")
+		t.Fatalf("notification %q was not delivered", want)
+	}
+}
+
+func TestNotificationOutlivesRequest(t *testing.T) {
+	n := newNotificationTest(t)
+	n.pushResult(t, 0, "critical", "null")
+	n.expectNotification(t, "[critical] Probe")
+}
+
+// The steps share one probe, so each status is a change from the one before it.
+// If a step wrongly sends a notification, a later expectNotification call
+// receives it and fails because the title is wrong.
+func TestAttentionNotifications(t *testing.T) {
+	n := newNotificationTest(t)
+	for minute, step := range []struct{ status, wantTitle string }{
+		{"attention", ""},
+		{"critical", "[critical] Probe"},
+		{"attention", "[attention] Probe"},
+		{"ok", ""},
+		{"attention", ""},
+		{"warning", "[warning] Probe"},
+		{"attention", "[attention] Probe"},
+		{"unknown", "[unknown] Probe"},
+		{"attention", ""},
+		{"critical", "[critical] Probe"},
+		{"ok", "[ok] Probe"},
+	} {
+		n.pushResult(t, minute, step.status, "null")
+		if step.wantTitle != "" {
+			n.expectNotification(t, step.wantTitle)
+		}
+	}
+}
+
+func TestProbeConfigAttentionCount(t *testing.T) {
+	n := newNotificationTest(t)
+	for minute, tt := range []struct {
+		status, metrics string
+		want            any // nil if the field is omitted
+	}{
+		{"attention", `{"attention_count": 3}`, 3.0},
+		{"attention", `null`, 1.0},
+		{"ok", `{"attention_count": 3}`, nil},
+	} {
+		n.pushResult(t, minute, tt.status, tt.metrics)
+
+		req, err := http.NewRequest("GET", n.api.URL+"/api/probe-configs", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer test-token")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var configs []map[string]any
+		err = json.NewDecoder(resp.Body).Decode(&configs)
+		resp.Body.Close()
+		if err != nil || len(configs) != 1 {
+			t.Fatalf("expected one probe config, got %v (error %v)", configs, err)
+		}
+		if got := configs[0]["attention_count"]; got != tt.want {
+			t.Errorf("status %s, metrics %s: expected attention_count %v, got %v", tt.status, tt.metrics, tt.want, got)
+		}
 	}
 }

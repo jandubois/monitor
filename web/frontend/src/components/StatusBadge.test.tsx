@@ -9,7 +9,7 @@ describe('StatusBadge', () => {
   });
 
   it('renders the status text for each status type', () => {
-    const statuses = ['ok', 'warning', 'critical', 'unknown'] as const;
+    const statuses = ['ok', 'attention', 'warning', 'critical', 'unknown'] as const;
 
     for (const status of statuses) {
       const { unmount } = render(<StatusBadge status={status} />);
@@ -22,6 +22,12 @@ describe('StatusBadge', () => {
     render(<StatusBadge status="ok" />);
     const badge = screen.getByText('ok');
     expect(badge).toHaveClass('bg-green-500');
+  });
+
+  it('applies correct color class for attention status', () => {
+    render(<StatusBadge status="attention" />);
+    const badge = screen.getByText('attention');
+    expect(badge).toHaveClass('bg-blue-500');
   });
 
   it('applies correct color class for warning status', () => {

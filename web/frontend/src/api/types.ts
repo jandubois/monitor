@@ -1,4 +1,4 @@
-export type ProbeStatus = 'ok' | 'warning' | 'critical' | 'unknown';
+export type ProbeStatus = 'ok' | 'attention' | 'warning' | 'critical' | 'unknown';
 
 export interface Watcher {
   id: number;
@@ -76,6 +76,7 @@ export interface ProbeConfig {
   created_at: string;
   updated_at: string | null;
   last_status?: ProbeStatus;
+  attention_count?: number;
   last_summary?: string;
   last_message?: string;
   last_executed_at?: string;

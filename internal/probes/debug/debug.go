@@ -15,7 +15,7 @@ func GetDescription() probe.Description {
 	return probe.Description{
 		Name:            "debug",
 		Description:     "Debug probe for testing failure modes",
-		Version:         "1.0.0",
+		Version:         "1.1.0",
 		Subcommand:      Name,
 		DefaultName:     "Debug ({{Mode}})",
 		DefaultInterval: "1m",
@@ -26,7 +26,7 @@ func GetDescription() probe.Description {
 					Type:        "string",
 					Description: "Probe behavior mode",
 					Default:     "ok",
-					Enum:        []string{"ok", "warning", "critical", "timeout", "crash", "error"},
+					Enum:        []string{"ok", "attention", "warning", "critical", "timeout", "crash", "error"},
 				},
 				"Message": {
 					Type:        "string",
@@ -40,6 +40,9 @@ func GetDescription() probe.Description {
 			},
 		},
 		Output: probe.OutputSchema{
+			Metrics: map[string]probe.MetricSpec{
+				"attention_count": {Type: "integer", Unit: "count", Description: "Items waiting"},
+			},
 			Data: map[string]probe.DataSpec{
 				"mode": {Type: "string", Description: "Active mode"},
 			},
@@ -66,6 +69,19 @@ func Run(mode, message string, delayMs int) *probe.Result {
 			Summary: "mode=ok",
 			Message: msg,
 			Data:    map[string]any{"mode": "ok"},
+		}
+
+	case "attention":
+		msg := message
+		if msg == "" {
+			msg = "Debug probe simulated attention"
+		}
+		return &probe.Result{
+			Status:  probe.StatusAttention,
+			Summary: "mode=attention",
+			Message: msg,
+			Metrics: map[string]any{"attention_count": 1},
+			Data:    map[string]any{"mode": "attention"},
 		}
 
 	case "warning":

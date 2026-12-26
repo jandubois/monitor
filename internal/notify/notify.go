@@ -39,6 +39,19 @@ type StatusChange struct {
 	Message    string
 }
 
+// ShouldNotify reports whether the change sends a notification. A change to
+// attention sends one only when it ends an alarm, and a change from attention to
+// ok never does.
+func (c *StatusChange) ShouldNotify() bool {
+	if c.NewStatus == probe.StatusAttention {
+		return c.OldStatus == probe.StatusCritical || c.OldStatus == probe.StatusWarning
+	}
+	if c.OldStatus == probe.StatusAttention && c.NewStatus == probe.StatusOK {
+		return false
+	}
+	return c.OldStatus != c.NewStatus
+}
+
 // FormatStatusChange creates a notification message for a status change.
 func FormatStatusChange(change *StatusChange) *Message {
 	priority := PriorityNormal
@@ -60,7 +73,7 @@ func FormatStatusChange(change *StatusChange) *Message {
 	}
 
 	tags := []string{string(change.NewStatus)}
-	if change.OldStatus != "" && change.NewStatus == probe.StatusOK {
+	if change.OldStatus != "" && (change.NewStatus == probe.StatusOK || change.NewStatus == probe.StatusAttention) {
 		tags = append(tags, "recovery")
 	}
 

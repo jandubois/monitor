@@ -448,11 +448,6 @@ func (s *Server) checkStatusChangeAndNotify(ctx context.Context, configID int, n
 		return
 	}
 
-	// Only notify on status change
-	if prevStatus != nil && probe.Status(*prevStatus) == newStatus {
-		return
-	}
-
 	if len(notificationChannels) == 0 {
 		return
 	}
@@ -464,6 +459,9 @@ func (s *Server) checkStatusChangeAndNotify(ctx context.Context, configID int, n
 	}
 	if prevStatus != nil {
 		change.OldStatus = probe.Status(*prevStatus)
+	}
+	if !change.ShouldNotify() {
+		return
 	}
 
 	s.dispatcher.NotifyStatusChange(ctx, notificationChannels, change)

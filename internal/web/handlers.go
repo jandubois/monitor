@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jandubois/monitor/internal/db"
+	"github.com/jandubois/monitor/internal/probe"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -465,6 +466,7 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 		       (SELECT summary FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_summary,
 		       (SELECT message FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_message,
 		       (SELECT executed_at FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_executed_at,
+		       (SELECT metrics FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC LIMIT 1) as last_metrics,
 		       NOT EXISTS (
 		           SELECT 1 FROM watcher_probe_types wpt
 		           JOIN probe_types wpt_pt ON wpt_pt.id = wpt.probe_type_id
@@ -519,6 +521,7 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 		var createdAt db.NullTime
 		var updatedAt, lastExecutedAt db.NullTime
 		var lastStatus, lastSummary, lastMessage *string
+		var lastMetrics db.JSONMap
 		var orphaned int
 
 		if err := rows.Scan(
@@ -526,7 +529,7 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 			&arguments, &interval, &timeoutSeconds, &notificationChannels,
 			&watcherID, &watcherName, &nextRunAt, &groupPath, &keywords,
 			&createdAt, &updatedAt,
-			&lastStatus, &lastSummary, &lastMessage, &lastExecutedAt,
+			&lastStatus, &lastSummary, &lastMessage, &lastExecutedAt, &lastMetrics,
 			&orphaned,
 		); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -565,6 +568,9 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 		}
 		if lastStatus != nil {
 			config["last_status"] = *lastStatus
+			if probe.Status(*lastStatus) == probe.StatusAttention {
+				config["attention_count"] = attentionCount(lastMetrics)
+			}
 		}
 		if lastSummary != nil {
 			config["last_summary"] = *lastSummary
@@ -584,6 +590,14 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(configs)
+}
+
+// attentionCount returns the number of waiting items, or 1 if the probe didn't report it.
+func attentionCount(metrics db.JSONMap) int {
+	if count, ok := metrics["attention_count"].(float64); ok {
+		return int(count)
+	}
+	return 1
 }
 
 func (s *Server) handleCreateProbeConfig(w http.ResponseWriter, r *http.Request) {

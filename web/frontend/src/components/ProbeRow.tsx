@@ -119,6 +119,7 @@ function getEffectiveStatus(
 function getStatusColor(status: string | undefined): string {
   switch (status) {
     case 'ok': return 'bg-green-500';
+    case 'attention': return 'bg-blue-500';
     case 'warning': return 'bg-yellow-500';
     case 'critical': return 'bg-red-500';
     default: return 'bg-gray-400';

@@ -150,3 +150,11 @@ describe('ProbeRow overdue detection', () => {
     expect(screen.queryByText('overdue')).not.toBeInTheDocument();
   });
 });
+
+describe('ProbeRow status color', () => {
+  it('shows attention in blue', () => {
+    render(<ProbeRow config={makeConfig({ last_status: 'attention' })} />);
+
+    expect(document.querySelector('.bg-blue-500')).toBeInTheDocument();
+  });
+});

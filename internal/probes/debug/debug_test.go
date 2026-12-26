@@ -32,6 +32,14 @@ func TestRun(t *testing.T) {
 			expectedMsg:    "custom ok",
 		},
 		{
+			name:           "attention mode",
+			mode:           "attention",
+			message:        "",
+			delayMs:        0,
+			expectedStatus: probe.StatusAttention,
+			expectedMsg:    "Debug probe simulated attention",
+		},
+		{
 			name:           "warning mode",
 			mode:           "warning",
 			message:        "",
@@ -75,6 +83,12 @@ func TestRun(t *testing.T) {
 				t.Errorf("expected message %q, got %q", tt.expectedMsg, result.Message)
 			}
 		})
+	}
+}
+
+func TestRunAttentionModeReportsCount(t *testing.T) {
+	if count := Run("attention", "", 0).Metrics["attention_count"]; count != 1 {
+		t.Errorf("expected attention_count 1, got %v", count)
 	}
 }
 

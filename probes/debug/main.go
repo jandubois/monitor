@@ -55,7 +55,7 @@ type Result struct {
 
 func main() {
 	describe := flag.Bool("describe", false, "Print probe description")
-	mode := flag.String("mode", "ok", "Behavior mode: ok, warning, critical, timeout, crash, error")
+	mode := flag.String("mode", "ok", "Behavior mode: ok, attention, warning, critical, timeout, crash, error")
 	message := flag.String("message", "", "Custom message (optional)")
 	delayMs := flag.Int("delay-ms", 0, "Delay before responding in milliseconds")
 	flag.Parse()
@@ -76,21 +76,28 @@ func main() {
 		if msg == "" {
 			msg = "Debug probe completed successfully"
 		}
-		output("ok", "mode=ok", msg)
+		output("ok", "mode=ok", msg, nil)
+
+	case "attention":
+		msg := *message
+		if msg == "" {
+			msg = "Debug probe simulated attention"
+		}
+		output("attention", "mode=attention", msg, map[string]any{"attention_count": 1})
 
 	case "warning":
 		msg := *message
 		if msg == "" {
 			msg = "Debug probe simulated warning"
 		}
-		output("warning", "mode=warning", msg)
+		output("warning", "mode=warning", msg, nil)
 
 	case "critical":
 		msg := *message
 		if msg == "" {
 			msg = "Debug probe simulated critical failure"
 		}
-		output("critical", "mode=critical", msg)
+		output("critical", "mode=critical", msg, nil)
 
 	case "timeout":
 		// Sleep forever - watcher will kill us
@@ -104,7 +111,7 @@ func main() {
 		os.Exit(1)
 
 	default:
-		output("unknown", "invalid mode", "Invalid mode: "+*mode)
+		output("unknown", "invalid mode", "Invalid mode: "+*mode, nil)
 	}
 }
 
@@ -112,7 +119,7 @@ func printDescription() {
 	desc := Description{
 		Name:            "debug",
 		Description:     "Debug probe for testing failure modes",
-		Version:         "1.0.0",
+		Version:         "1.1.0",
 		DefaultName:     "Debug ({{Mode}})",
 		DefaultInterval: "1m",
 		Arguments: Arguments{
@@ -122,7 +129,7 @@ func printDescription() {
 					Type:        "string",
 					Description: "Probe behavior mode",
 					Default:     "ok",
-					Enum:        []string{"ok", "warning", "critical", "timeout", "crash", "error"},
+					Enum:        []string{"ok", "attention", "warning", "critical", "timeout", "crash", "error"},
 				},
 				"Message": {
 					Type:        "string",
@@ -136,6 +143,9 @@ func printDescription() {
 			},
 		},
 		Output: OutputSchema{
+			Metrics: map[string]MetricSpec{
+				"attention_count": {Type: "integer", Unit: "count", Description: "Items waiting"},
+			},
 			Data: map[string]DataSpec{
 				"mode": {Type: "string", Description: "Active mode"},
 			},
@@ -144,11 +154,12 @@ func printDescription() {
 	_ = json.NewEncoder(os.Stdout).Encode(desc)
 }
 
-func output(status, summary, message string) {
+func output(status, summary, message string, metrics map[string]any) {
 	result := Result{
 		Status:  status,
 		Summary: summary,
 		Message: message,
+		Metrics: metrics,
 		Data: map[string]any{
 			"mode": status,
 		},

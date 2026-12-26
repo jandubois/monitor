@@ -6,10 +6,11 @@ import "strings"
 type Status string
 
 const (
-	StatusOK       Status = "ok"
-	StatusWarning  Status = "warning"
-	StatusCritical Status = "critical"
-	StatusUnknown  Status = "unknown"
+	StatusOK        Status = "ok"
+	StatusAttention Status = "attention" // Someone is waiting for the user; nothing is broken
+	StatusWarning   Status = "warning"
+	StatusCritical  Status = "critical"
+	StatusUnknown   Status = "unknown"
 )
 
 // Result is the standard output format for probes.
