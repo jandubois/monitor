@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -430,7 +431,7 @@ func (s *Server) handleSetWatcherPaused(w http.ResponseWriter, r *http.Request) 
 		_ = s.db.DB().QueryRowContext(ctx, `SELECT callback_url FROM watchers WHERE id = ?`, id).Scan(&callbackURL)
 		if callbackURL != nil && *callbackURL != "" {
 			healthURL := *callbackURL + "/health"
-			if resp, err := http.Get(healthURL); err == nil {
+			if resp, err := watcherClient.Get(healthURL); err == nil {
 				resp.Body.Close()
 				if resp.StatusCode == http.StatusOK {
 					_, _ = s.db.DB().ExecContext(ctx, `UPDATE watchers SET last_seen_at = datetime('now') WHERE id = ?`, id)
@@ -1018,58 +1019,78 @@ func (s *Server) handleSetKeywordColor(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleRunProbeConfig(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id, _ := strconv.Atoi(r.PathValue("id"))
-
-	// Get watcher callback URL for this probe config
-	var callbackURL *string
+// triggerProbe asks the watcher of an enabled probe to run it now, and reports
+// whether the watcher accepted. If it didn't, the probe becomes due, so the
+// watcher runs it at its next poll. The error is sql.ErrNoRows if the probe is
+// disabled, doesn't exist, or doesn't have a watcher.
+func (s *Server) triggerProbe(ctx context.Context, id int) (bool, error) {
+	var callbackURL, token string
 	err := s.db.DB().QueryRowContext(ctx, `
-		SELECT w.callback_url
+		SELECT COALESCE(w.callback_url, ''), COALESCE(w.token, '')
 		FROM probe_configs pc
 		JOIN watchers w ON w.id = pc.watcher_id
 		WHERE pc.id = ? AND pc.enabled = 1
-	`, id).Scan(&callbackURL)
+	`, id).Scan(&callbackURL, &token)
 	if err != nil {
-		http.Error(w, "probe config not found or disabled", http.StatusNotFound)
-		return
+		return false, err
 	}
 
-	// If watcher has callback URL, trigger directly
-	if callbackURL != nil && *callbackURL != "" {
-		triggerURL := fmt.Sprintf("%s/trigger/%d", *callbackURL, id)
-		req, err := http.NewRequestWithContext(ctx, "POST", triggerURL, nil)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+	if callbackURL != "" {
+		err := postTrigger(ctx, fmt.Sprintf("%s/trigger/%d", callbackURL, id), token)
+		if err == nil {
+			return true, nil
 		}
-		req.Header.Set("Authorization", "Bearer "+s.config.AuthToken)
-
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			slog.Warn("failed to trigger watcher directly, falling back to poll", "error", err)
-		} else {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(map[string]string{"status": "triggered"})
-				return
-			}
-			slog.Warn("watcher trigger returned non-OK status", "status", resp.StatusCode)
-		}
+		slog.Warn("failed to trigger watcher directly, falling back to poll", "error", err)
 	}
 
-	// Fall back to setting next_run_at for poll-based trigger
 	_, err = s.db.DB().ExecContext(ctx, `
 		UPDATE probe_configs SET next_run_at = datetime('now') WHERE id = ?
 	`, id)
+	return false, err
+}
+
+// watcherClient sends requests to watchers. A user waits for the answer, so it
+// gives up quickly if a watcher doesn't respond.
+var watcherClient = &http.Client{Timeout: 5 * time.Second}
+
+// postTrigger sends a trigger request to a watcher, which expects its own token.
+func postTrigger(ctx context.Context, triggerURL, token string) error {
+	req, err := http.NewRequestWithContext(ctx, "POST", triggerURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := watcherClient.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("watcher returned status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (s *Server) handleRunProbeConfig(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.Atoi(r.PathValue("id"))
+
+	triggered, err := s.triggerProbe(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "probe config not found or disabled", http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
+	status := "scheduled"
+	if triggered {
+		status = "triggered"
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "scheduled"})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
 
 func (s *Server) handleSetProbeEnabled(w http.ResponseWriter, r *http.Request) {
@@ -1100,25 +1121,8 @@ func (s *Server) handleSetProbeEnabled(w http.ResponseWriter, r *http.Request) {
 
 	// If enabling (resuming), trigger immediate run
 	if req.Enabled {
-		// Get watcher callback URL
-		var callbackURL *string
-		_ = s.db.DB().QueryRowContext(ctx, `
-			SELECT w.callback_url
-			FROM probe_configs pc
-			JOIN watchers w ON w.id = pc.watcher_id
-			WHERE pc.id = ?
-		`, id).Scan(&callbackURL)
-
-		if callbackURL != nil && *callbackURL != "" {
-			triggerURL := fmt.Sprintf("%s/trigger/%d", *callbackURL, id)
-			triggerReq, _ := http.NewRequestWithContext(ctx, "POST", triggerURL, nil)
-			triggerReq.Header.Set("Authorization", "Bearer "+s.config.AuthToken)
-			if resp, err := http.DefaultClient.Do(triggerReq); err == nil {
-				resp.Body.Close()
-			}
-		} else {
-			// Fall back to poll-based trigger
-			_, _ = s.db.DB().ExecContext(ctx, `UPDATE probe_configs SET next_run_at = datetime('now') WHERE id = ?`, id)
+		if _, err := s.triggerProbe(ctx, id); err != nil {
+			slog.Warn("failed to run resumed probe", "probe_config_id", id, "error", err)
 		}
 	}
 

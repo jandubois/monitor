@@ -70,13 +70,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 
 	// Register with web service (retry for up to 2 minutes to allow for
 	// macOS Local Network Privacy prompt)
-	regReq := &RegisterRequest{
-		Name:        w.config.Name,
-		Version:     Version,
-		Token:       w.config.AuthToken,
-		CallbackURL: w.config.CallbackURL,
-		ProbeTypes:  probeTypes,
-	}
+	regReq := w.registerRequest(probeTypes)
 	var resp *RegisterResponse
 	for attempt := 1; attempt <= 12; attempt++ {
 		resp, err = w.client.Register(ctx, regReq)
@@ -113,6 +107,17 @@ func (w *Watcher) Run(ctx context.Context) error {
 		return server.Shutdown(shutdownCtx)
 	case err := <-serverErr:
 		return err
+	}
+}
+
+// registerRequest returns the request that registers this watcher with the given probe types.
+func (w *Watcher) registerRequest(probeTypes []RegisterProbeType) *RegisterRequest {
+	return &RegisterRequest{
+		Name:        w.config.Name,
+		Version:     Version,
+		Token:       w.config.AuthToken,
+		CallbackURL: w.config.CallbackURL,
+		ProbeTypes:  probeTypes,
 	}
 }
 
@@ -158,7 +163,8 @@ func (w *Watcher) createAPIServer() *http.Server {
 
 	// Protected endpoints require authentication
 	mux.HandleFunc("POST /reload", w.requireAuth(func(rw http.ResponseWriter, r *http.Request) {
-		if err := w.scheduler.Reload(r.Context()); err != nil {
+		// Reload sets timers, which must keep working after this request ends.
+		if err := w.scheduler.Reload(context.WithoutCancel(r.Context())); err != nil {
 			http.Error(rw, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -184,12 +190,7 @@ func (w *Watcher) createAPIServer() *http.Server {
 		}
 
 		// Re-register with web service
-		regReq := &RegisterRequest{
-			Name:       w.config.Name,
-			Version:    Version,
-			ProbeTypes: probeTypes,
-		}
-		if _, err := w.client.Register(r.Context(), regReq); err != nil {
+		if _, err := w.client.Register(r.Context(), w.registerRequest(probeTypes)); err != nil {
 			http.Error(rw, err.Error(), http.StatusInternalServerError)
 			return
 		}

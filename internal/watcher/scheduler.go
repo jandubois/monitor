@@ -132,7 +132,8 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 	return nil
 }
 
-// TriggerImmediate runs a probe immediately with fresh config.
+// TriggerImmediate runs a probe immediately with fresh config, unless a run with
+// that config has already started.
 // Execution happens asynchronously; this returns immediately after scheduling.
 func (s *Scheduler) TriggerImmediate(ctx context.Context, configIDStr string) error {
 	configID, err := strconv.Atoi(configIDStr)
@@ -140,25 +141,27 @@ func (s *Scheduler) TriggerImmediate(ctx context.Context, configIDStr string) er
 		return err
 	}
 
+	// The timers set below must keep working after the trigger request ends.
+	ctx = context.WithoutCancel(ctx)
+
 	// Reload configs to get the latest changes before executing
 	if err := s.Reload(ctx); err != nil {
 		slog.Warn("failed to reload before trigger", "error", err)
 	}
 
-	s.mu.RLock()
-	cfg, ok := s.configs[configID]
-	s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
+	cfg, ok := s.configs[configID]
 	if !ok {
 		return nil // Config not assigned to this watcher
 	}
 
-	// Run asynchronously so the HTTP trigger returns immediately
-	go func() {
-		if err := s.executor.Execute(context.Background(), cfg); err != nil {
-			slog.Error("triggered probe execution failed", "name", cfg.Name, "error", err)
-		}
-	}()
+	// If the timer has already fired, the probe is running or about to run, and
+	// that run is enough.
+	if s.timers[configID].Stop() {
+		s.scheduleProbe(ctx, cfg, 0)
+	}
 
 	return nil
 }

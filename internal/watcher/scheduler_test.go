@@ -12,11 +12,19 @@ import (
 	"time"
 )
 
-// runScheduler schedules a shell script as a probe with a one-second interval,
-// reloads the configs every 50ms for the given duration, and returns the results.
-// The fake web service moves next_run_at only when a result arrives, so a
-// reload during a run still sees the old time.
-func runScheduler(t *testing.T, script string, duration time.Duration) []ResultRequest {
+// schedulerTest is a scheduler for one probe, with a fake web service.
+type schedulerTest struct {
+	scheduler *Scheduler
+	path      string // The probe's shell script
+
+	mu      sync.Mutex
+	results []ResultRequest
+}
+
+// newSchedulerTest creates a scheduler whose probe is a shell script. The fake
+// web service moves next_run_at only when a result arrives, so a reload during
+// a run still sees the old time.
+func newSchedulerTest(t *testing.T, script, interval string, nextRun time.Time) *schedulerTest {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "probe")
@@ -24,49 +32,55 @@ func runScheduler(t *testing.T, script string, duration time.Duration) []ResultR
 		t.Fatal(err)
 	}
 
-	var mu sync.Mutex
-	var results []ResultRequest
-	nextRun := time.Now()
+	s := &schedulerTest{path: path}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/push/configs/test", func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		_ = json.NewEncoder(w).Encode([]ProbeConfigResponse{{
-			ID: 1, Name: "probe", ExecutablePath: path, Interval: "1s", NextRunAt: &nextRun,
+			ID: 1, Name: "probe", ExecutablePath: path, Interval: interval, NextRunAt: &nextRun,
 		}})
 	})
 	mux.HandleFunc("POST /api/push/result", func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		var result ResultRequest
 		if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
 			t.Errorf("decode result: %v", err)
 		}
-		results = append(results, result)
+		s.results = append(s.results, result)
 		nextRun = result.ExecutedAt.Add(time.Second)
 		if next, err := time.Parse(time.RFC3339, result.NextRun); err == nil {
 			nextRun = next
 		}
 	})
 	server := httptest.NewServer(mux)
-	defer server.Close()
+	t.Cleanup(server.Close)
 
 	client := NewClient(server.URL, "token")
 	executor := NewExecutor(10, "")
 	executor.SetResultWriter(NewHTTPResultWriter(client, "test"))
-	scheduler := NewScheduler(client, executor, "test")
-	defer scheduler.stopAllTimers()
+	s.scheduler = NewScheduler(client, executor, "test")
+	t.Cleanup(s.scheduler.stopAllTimers)
+	return s
+}
 
+// runScheduler schedules a shell script as a probe with a one-second interval,
+// reloads the configs every 50ms for the given duration, and returns the results.
+func runScheduler(t *testing.T, script string, duration time.Duration) []ResultRequest {
+	t.Helper()
+
+	s := newSchedulerTest(t, script, "1s", time.Now())
 	for deadline := time.Now().Add(duration); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if err := scheduler.Reload(context.Background()); err != nil {
+		if err := s.scheduler.Reload(context.Background()); err != nil {
 			t.Fatalf("reload: %v", err)
 		}
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
-	return results
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.results
 }
 
 func TestSchedulerWaitsIntervalBetweenRuns(t *testing.T) {
@@ -90,5 +104,68 @@ func TestSchedulerHonorsNextRunFromProbe(t *testing.T) {
 	results := runScheduler(t, `echo '{"status":"ok","next_run":"`+next+`"}'`, 3*time.Second)
 	if len(results) != 1 {
 		t.Errorf("got %d runs, want 1 because the probe asked to run again in an hour", len(results))
+	}
+}
+
+// recordRun is a line of a probe script that lets schedulerTest.runs count the run.
+const recordRun = `echo >> "$0.runs"; `
+
+// runs returns how often the probe has started.
+func (s *schedulerTest) runs(t *testing.T) int {
+	t.Helper()
+	data, err := os.ReadFile(s.path + ".runs")
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return len(data)
+}
+
+func (s *schedulerTest) trigger(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if err := s.scheduler.TriggerImmediate(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTriggerRunsProbeOnce(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		nextRun  time.Duration
+		triggers int
+	}{
+		{"overdue", -time.Hour, 1},
+		{"not due", time.Hour, 1},
+		{"triggered again during the run", time.Hour, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newSchedulerTest(t, recordRun+`sleep 1; echo '{"status":"ok"}'`, "1h", time.Now().Add(tt.nextRun))
+			for range tt.triggers {
+				s.trigger(context.Background(), t)
+				time.Sleep(200 * time.Millisecond)
+			}
+			time.Sleep(1300 * time.Millisecond)
+			if got := s.runs(t); got != 1 {
+				t.Errorf("got %d runs, want 1", got)
+			}
+		})
+	}
+}
+
+func TestTriggeredProbeRunsAgainWithoutResult(t *testing.T) {
+	t.Parallel()
+	s := newSchedulerTest(t, recordRun+`echo '{"status":"ok"}'`, "1s", time.Now().Add(500*time.Millisecond))
+	// The client retries a refused result for 18s, so don't send it at all.
+	s.scheduler.executor.SetResultWriter(nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s.trigger(ctx, t)
+	cancel() // As net/http does when the trigger request ends
+
+	for deadline := time.Now().Add(5 * time.Second); s.runs(t) < 2; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("got %d runs after 5s, want another run after the 1s interval", s.runs(t))
+		}
 	}
 }
