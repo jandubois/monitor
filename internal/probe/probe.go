@@ -91,4 +91,3 @@ func ToJSONKey(displayName string) string {
 func ToCLIFlag(displayName string) string {
 	return strings.ToLower(strings.ReplaceAll(displayName, " ", "-"))
 }
-

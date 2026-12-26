@@ -11,13 +11,13 @@ import (
 
 // Event types for watcher events.
 const (
-	EventRegistered             = "registered"
-	EventTokenChanged           = "token_changed"
-	EventConnectionLost         = "connection_lost"
-	EventConnectionRestored     = "connection_restored"
-	EventProbeVersionUpgrade    = "probe_version_upgrade"
-	EventProbeVersionDowngrade  = "probe_version_downgrade"
-	EventWatcherVersionChanged  = "watcher_version_changed"
+	EventRegistered            = "registered"
+	EventTokenChanged          = "token_changed"
+	EventConnectionLost        = "connection_lost"
+	EventConnectionRestored    = "connection_restored"
+	EventProbeVersionUpgrade   = "probe_version_upgrade"
+	EventProbeVersionDowngrade = "probe_version_downgrade"
+	EventWatcherVersionChanged = "watcher_version_changed"
 )
 
 // Event severities.

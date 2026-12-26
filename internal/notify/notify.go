@@ -33,10 +33,10 @@ const (
 
 // StatusChange represents a probe status transition.
 type StatusChange struct {
-	ProbeName  string
-	OldStatus  probe.Status
-	NewStatus  probe.Status
-	Message    string
+	ProbeName string
+	OldStatus probe.Status
+	NewStatus probe.Status
+	Message   string
 }
 
 // ShouldNotify reports whether the change sends a notification. A change to

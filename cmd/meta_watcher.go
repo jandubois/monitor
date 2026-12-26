@@ -314,12 +314,12 @@ func (mw *metaWatcher) register(ctx context.Context) error {
 				},
 				Output: map[string]any{
 					"metrics": map[string]any{
-						"last_seen_seconds_ago":   map[string]any{"type": "number", "unit": "seconds", "description": "Seconds since last heartbeat"},
-						"unacknowledged_events":   map[string]any{"type": "integer", "unit": "count", "description": "Unacknowledged event count"},
+						"last_seen_seconds_ago": map[string]any{"type": "number", "unit": "seconds", "description": "Seconds since last heartbeat"},
+						"unacknowledged_events": map[string]any{"type": "integer", "unit": "count", "description": "Unacknowledged event count"},
 					},
 					"data": map[string]any{
-						"watcher_name":    map[string]any{"type": "string", "description": "Watcher name"},
-						"watcher_version": map[string]any{"type": "string", "description": "Watcher version"},
+						"watcher_name":     map[string]any{"type": "string", "description": "Watcher name"},
+						"watcher_version":  map[string]any{"type": "string", "description": "Watcher version"},
 						"probe_type_count": map[string]any{"type": "integer", "description": "Number of probe types"},
 					},
 				},

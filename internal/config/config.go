@@ -4,7 +4,7 @@ import "time"
 
 // WatcherConfig holds configuration for the watcher service.
 type WatcherConfig struct {
-	Name          string   // Unique watcher name (e.g., "nas", "macbook")
+	Name          string // Unique watcher name (e.g., "nas", "macbook")
 	ProbesDir     string
 	ExtraProbes   []string // Additional probe executable paths
 	MaxConcurrent int
@@ -16,9 +16,9 @@ type WatcherConfig struct {
 
 // WebConfig holds configuration for the web server.
 type WebConfig struct {
-	Name                 string        // Server name for display in dashboard
-	Port                 int
-	AuthToken            string
-	LimitedToken         string        // Optional second token that can't change settings
-	ConnectionThreshold  time.Duration // Duration before marking a watcher as disconnected
+	Name                string // Server name for display in dashboard
+	Port                int
+	AuthToken           string
+	LimitedToken        string        // Optional second token that can't change settings
+	ConnectionThreshold time.Duration // Duration before marking a watcher as disconnected
 }

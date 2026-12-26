@@ -1264,4 +1264,3 @@ func TestWatcherApprovalFlow(t *testing.T) {
 		t.Errorf("expected last_seen_at to be recent (within 5s), but it was %v ago", time.Since(lastSeenAt))
 	}
 }
-
