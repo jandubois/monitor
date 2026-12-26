@@ -1,8 +1,10 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,4 +129,29 @@ func TestAlarmForUnknownAndAttention(t *testing.T) {
 	a.expectState(t, "status=attention condition_status=attention attention_count=1")
 	a.setLate(t, 10)
 	a.expectState(t, "status=warning condition_status=warning overdue=true alarm=true")
+}
+
+func TestQueryResultsByStatus(t *testing.T) {
+	a := newAPITest(t)
+	for minute, status := range []string{"critical", "ok", "warning"} {
+		a.pushResult(t, minute, status, "null")
+	}
+
+	for query, want := range map[string]string{
+		"critical":                 "critical",
+		"critical,unknown,warning": "warning critical",
+	} {
+		_, body := a.request(t, "GET", "/api/results?status="+query, "test-token", "")
+		var results []struct{ Status string }
+		if err := json.Unmarshal([]byte(body), &results); err != nil {
+			t.Fatalf("decode %s: %v", body, err)
+		}
+		var got []string
+		for _, result := range results {
+			got = append(got, result.Status)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("status=%s: expected %q, got %q", query, want, got)
+		}
+	}
 }

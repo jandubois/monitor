@@ -1154,9 +1154,9 @@ func (s *Server) handleQueryResults(w http.ResponseWriter, r *http.Request) {
 		args = append(args, configID)
 	}
 	if status != "" {
-		// Support multiple statuses with comma separator using IN clause
+		// The parameter can list several statuses, separated by commas.
 		query += " AND pr.status IN (SELECT value FROM json_each(?))"
-		statusArray, _ := json.Marshal([]string{status})
+		statusArray, _ := json.Marshal(strings.Split(status, ","))
 		args = append(args, string(statusArray))
 	}
 	if since != "" {
