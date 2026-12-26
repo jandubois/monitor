@@ -156,7 +156,7 @@ func TestTriggerRunsProbeOnce(t *testing.T) {
 func TestTriggeredProbeRunsAgainWithoutResult(t *testing.T) {
 	t.Parallel()
 	s := newSchedulerTest(t, recordRun+`echo '{"status":"ok"}'`, "1s", time.Now().Add(500*time.Millisecond))
-	// The client retries a refused result for 18s, so don't send it at all.
+	// The client resends a result for 18s if the server fails, so don't send it at all.
 	s.scheduler.executor.SetResultWriter(nil)
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -3,6 +3,9 @@ package web
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -90,8 +93,14 @@ func (s *Server) requireWatcherAuth(next http.Handler) http.Handler {
 		err := s.db.DB().QueryRowContext(r.Context(),
 			`SELECT id, name, approved FROM watchers WHERE token = ?`, token,
 		).Scan(&watcherID, &watcherName, &approved)
-		if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if err != nil {
+			// The watcher retries a 5xx answer, but drops the result on a 4xx one.
+			slog.Error("failed to look up watcher token", "error", err)
+			http.Error(w, "failed to look up watcher token", http.StatusInternalServerError)
 			return
 		}
 

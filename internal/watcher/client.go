@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -126,8 +127,28 @@ func (c *Client) GetConfigs(ctx context.Context, watcherName string) ([]ProbeCon
 	return configs, nil
 }
 
-// postWithRetry sends a POST request with exponential backoff retry.
-// Retries up to 5 times over ~30 seconds for transient network failures.
+// statusError is returned when the web service answers with an error status.
+type statusError struct {
+	code int
+	body string
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("request failed with status %d: %s", e.code, e.body)
+}
+
+// checkStatus returns a statusError if the response has a 4xx or 5xx status.
+func checkStatus(resp *http.Response) error {
+	if resp.StatusCode < 400 {
+		return nil
+	}
+	body, _ := io.ReadAll(resp.Body)
+	return &statusError{code: resp.StatusCode, body: string(body)}
+}
+
+// postWithRetry sends a POST request up to 5 times, until it succeeds or the web
+// service answers with a client error (4xx). The delays between the attempts grow
+// and add up to 18 seconds.
 func (c *Client) postWithRetry(ctx context.Context, path string, body any, response any) error {
 	var lastErr error
 	delays := []time.Duration{0, 1 * time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second}
@@ -149,6 +170,10 @@ func (c *Client) postWithRetry(ctx context.Context, path string, body any, respo
 		// Don't retry on context cancellation or client errors (4xx)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		var statusErr *statusError
+		if errors.As(lastErr, &statusErr) && statusErr.code < 500 {
+			return lastErr
 		}
 
 		slog.Warn("request failed, retrying", "path", path, "attempt", attempt+1, "error", lastErr)
@@ -186,9 +211,8 @@ func (c *Client) doPost(ctx context.Context, path string, body any, response any
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+	if err := checkStatus(resp); err != nil {
+		return err
 	}
 
 	if response != nil {
@@ -213,9 +237,8 @@ func (c *Client) get(ctx context.Context, path string, response any) error {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+	if err := checkStatus(resp); err != nil {
+		return err
 	}
 
 	if response != nil {

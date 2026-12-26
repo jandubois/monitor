@@ -286,6 +286,21 @@ func TestRequireWatcherAuth(t *testing.T) {
 	}
 }
 
+func TestRequireWatcherAuthDatabaseError(t *testing.T) {
+	server := testServer(t)
+	server.db.Close()
+
+	req := httptest.NewRequest("GET", "/test", nil)
+	req.Header.Set("Authorization", "Bearer watcher-token")
+	w := httptest.NewRecorder()
+
+	server.requireWatcherAuth(http.NotFoundHandler()).ServeHTTP(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("expected status 500, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestHandleListNotificationChannels(t *testing.T) {
 	server := testServer(t)
 
