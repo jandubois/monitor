@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -455,24 +456,60 @@ func (s *Server) handleSetWatcherPaused(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	incidents, err := s.queryIncidents(ctx, `WHERE acknowledged_at IS NULL ORDER BY id DESC`)
+	// Build query with optional filters
+	clauses := "WHERE 1=1"
+	args := []any{}
+
+	// Filter by watcher
+	if watcherID := r.URL.Query().Get("watcher"); watcherID != "" {
+		clauses += " AND pc.watcher_id = ?"
+		args = append(args, watcherID)
+	}
+
+	// Filter by group
+	if group := r.URL.Query().Get("group"); group != "" {
+		clauses += " AND (pc.group_path = ? OR pc.group_path LIKE ?)"
+		args = append(args, group, group+"/%")
+	}
+
+	// Filter by keywords - use JSON functions for SQLite
+	if keywords := r.URL.Query().Get("keywords"); keywords != "" {
+		// For SQLite, we search if the keywords JSON array contains the value
+		clauses += " AND EXISTS (SELECT 1 FROM json_each(pc.keywords) WHERE json_each.value = ?)"
+		args = append(args, keywords)
+	}
+
+	clauses += " ORDER BY pc.name"
+
+	configs, err := s.queryProbeConfigs(ctx, clauses, args...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(configs)
+}
+
+// queryProbeConfigs returns the probe configs selected by the given SQL clauses,
+// each with its last result, computed status, and open incidents.
+func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...any) ([]map[string]any, error) {
+	incidents, err := s.queryIncidents(ctx, `WHERE acknowledged_at IS NULL ORDER BY id DESC`)
+	if err != nil {
+		return nil, err
 	}
 	openIncidents := map[int][]Incident{}
 	for _, incident := range incidents {
 		openIncidents[incident.ProbeConfigID] = append(openIncidents[incident.ProbeConfigID], incident)
 	}
 
-	// Build query with optional filters
 	// Use a subquery instead of LATERAL JOIN for SQLite compatibility
-	query := `
+	rows, err := s.db.DB().QueryContext(ctx, `
 		SELECT pc.id, pc.probe_type_id, pt.name as probe_type_name, pc.name, pc.enabled,
 		       pc.arguments, pc.interval, pc.timeout_seconds, pc.notification_channels,
 		       pc.watcher_id, w.name as watcher_name, pc.next_run_at, pc.group_path, pc.keywords,
 		       pc.created_at, pc.updated_at,
-		       ` + lastStatusQuery + ` as last_status,
+		       `+lastStatusQuery+` as last_status,
 		       (SELECT summary FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_summary,
 		       (SELECT message FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_message,
 		       (SELECT executed_at FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_executed_at,
@@ -486,38 +523,13 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 		FROM probe_configs pc
 		JOIN probe_types pt ON pt.id = pc.probe_type_id
 		LEFT JOIN watchers w ON w.id = pc.watcher_id
-		WHERE 1=1
-	`
-	args := []any{}
-
-	// Filter by watcher
-	if watcherID := r.URL.Query().Get("watcher"); watcherID != "" {
-		query += " AND pc.watcher_id = ?"
-		args = append(args, watcherID)
-	}
-
-	// Filter by group
-	if group := r.URL.Query().Get("group"); group != "" {
-		query += " AND (pc.group_path = ? OR pc.group_path LIKE ?)"
-		args = append(args, group, group+"/%")
-	}
-
-	// Filter by keywords - use JSON functions for SQLite
-	if keywords := r.URL.Query().Get("keywords"); keywords != "" {
-		// For SQLite, we search if the keywords JSON array contains the value
-		query += " AND EXISTS (SELECT 1 FROM json_each(pc.keywords) WHERE json_each.value = ?)"
-		args = append(args, keywords)
-	}
-
-	query += " ORDER BY pc.name"
-
-	rows, err := s.db.DB().QueryContext(ctx, query, args...)
+	`+clauses, args...)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, err
 	}
 	defer rows.Close()
 
+	now := time.Now()
 	var configs []map[string]any
 	for rows.Next() {
 		var id, probeTypeID, timeoutSeconds int
@@ -543,8 +555,7 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 			&lastStatus, &lastSummary, &lastMessage, &lastExecutedAt, &lastMetrics,
 			&orphaned, &acknowledgedStatus,
 		); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			return nil, err
 		}
 
 		config := map[string]any{
@@ -577,17 +588,40 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 		if groupPath != nil {
 			config["group_path"] = *groupPath
 		}
+		open := openIncidents[id]
+		state := probeState{
+			enabled:        enabled != 0,
+			nextRunAt:      nextRunAt.Time,
+			timeoutSeconds: timeoutSeconds,
+			interval:       interval,
+			openIncidents:  len(open),
+		}
 		if lastStatus != nil {
 			config["last_status"] = *lastStatus
-			if probe.Status(*lastStatus) == probe.StatusAttention {
-				config["attention_count"] = attentionCount(lastMetrics)
-			}
-			if acknowledgedStatus != nil && *acknowledgedStatus == *lastStatus {
-				config["acknowledged"] = true
-			}
+			state.lastStatus = probe.Status(*lastStatus)
 		}
-		if open := openIncidents[id]; len(open) > 0 {
+		if len(open) > 0 {
 			config["incidents"] = open
+		}
+		status, condition, overdue := state.status(now)
+		if status != "" {
+			config["status"] = status
+		}
+		if condition != "" {
+			config["condition_status"] = condition
+		}
+		if status == probe.StatusAttention {
+			config["attention_count"] = attentionCount(lastMetrics)
+		}
+		if overdue {
+			config["overdue"] = true
+		}
+		acknowledged := acknowledgedStatus != nil && probe.Status(*acknowledgedStatus) == condition
+		if acknowledged {
+			config["acknowledged"] = true
+		}
+		if state.enabled && (len(open) > 0 || isAlarm(condition) && !acknowledged) {
+			config["alarm"] = true
 		}
 		if lastSummary != nil {
 			config["last_summary"] = *lastSummary
@@ -604,9 +638,7 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 
 		configs = append(configs, config)
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(configs)
+	return configs, rows.Err()
 }
 
 // attentionCount returns the number of waiting items, or 1 if the probe didn't report it.
@@ -670,69 +702,18 @@ func (s *Server) handleGetProbeConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.Atoi(r.PathValue("id"))
 
-	var probeTypeID, timeoutSeconds int
-	var probeTypeName, name, interval string
-	var enabled int
-	var arguments db.JSONMap
-	var notificationChannels db.JSONIntArray
-	var watcherID *int
-	var watcherName, groupPath *string
-	var keywords db.JSONStringArray
-	var nextRunAt db.NullTime
-	var createdAt db.NullTime
-	var updatedAt db.NullTime
-
-	err := s.db.DB().QueryRowContext(ctx, `
-		SELECT pc.id, pc.probe_type_id, pt.name, pc.name, pc.enabled, pc.arguments,
-		       pc.interval, pc.timeout_seconds, pc.notification_channels,
-		       pc.watcher_id, w.name, pc.next_run_at, pc.group_path, pc.keywords,
-		       pc.created_at, pc.updated_at
-		FROM probe_configs pc
-		JOIN probe_types pt ON pt.id = pc.probe_type_id
-		LEFT JOIN watchers w ON w.id = pc.watcher_id
-		WHERE pc.id = ?
-	`, id).Scan(&id, &probeTypeID, &probeTypeName, &name, &enabled, &arguments,
-		&interval, &timeoutSeconds, &notificationChannels,
-		&watcherID, &watcherName, &nextRunAt, &groupPath, &keywords,
-		&createdAt, &updatedAt)
+	configs, err := s.queryProbeConfigs(ctx, `WHERE pc.id = ?`, id)
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if len(configs) == 0 {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 
-	config := map[string]any{
-		"id":                    id,
-		"probe_type_id":         probeTypeID,
-		"probe_type_name":       probeTypeName,
-		"name":                  name,
-		"enabled":               enabled != 0,
-		"arguments":             arguments,
-		"interval":              interval,
-		"timeout_seconds":       timeoutSeconds,
-		"notification_channels": notificationChannels,
-		"keywords":              keywords,
-	}
-	if createdAt.Valid {
-		config["created_at"] = createdAt.Time
-	}
-	if updatedAt.Valid {
-		config["updated_at"] = updatedAt.Time
-	}
-	if watcherID != nil {
-		config["watcher_id"] = *watcherID
-	}
-	if watcherName != nil {
-		config["watcher_name"] = *watcherName
-	}
-	if nextRunAt.Valid {
-		config["next_run_at"] = nextRunAt.Time
-	}
-	if groupPath != nil {
-		config["group_path"] = *groupPath
-	}
-
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(config)
+	_ = json.NewEncoder(w).Encode(configs[0])
 }
 
 func (s *Server) handleUpdateProbeConfig(w http.ResponseWriter, r *http.Request) {

@@ -76,6 +76,8 @@ export interface ProbeConfig {
   created_at: string;
   updated_at: string | null;
   last_status?: ProbeStatus;
+  status?: ProbeStatus;
+  overdue?: boolean;
   attention_count?: number;
   last_summary?: string;
   last_message?: string;

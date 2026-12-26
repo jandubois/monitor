@@ -106,12 +106,14 @@ func TestAcknowledgementLastsUntilStatusChanges(t *testing.T) {
 	a.expectAcknowledged(t, false)
 }
 
-// The comment in recordResult says how the acknowledged status can differ from
-// the last result's status.
+// The user acknowledges an overdue probe, whose last result is still ok. A
+// critical result is then a new alarm.
 func TestNewAlarmClearsEarlierAcknowledgement(t *testing.T) {
 	a := newAPITest(t)
 	a.pushResult(t, 0, "ok", "null")
-	a.exec(t, `UPDATE probe_configs SET acknowledged_status = 'critical'`)
+	a.setLate(t, 120)
+	a.acknowledge(t, "critical")
+	a.expectAcknowledged(t, true)
 	a.pushResult(t, 1, "critical", "null")
 	a.expectAcknowledged(t, false)
 }
@@ -171,6 +173,7 @@ func TestAcknowledgeErrors(t *testing.T) {
 	} {
 		a.expectStatus(t, tt.want, "PUT", tt.path, tt.body)
 	}
+	a.expectStatus(t, http.StatusNotFound, "GET", "/api/probe-configs/99", "")
 	a.expectAcknowledged(t, false)
 
 	for _, endpoint := range [][2]string{

@@ -240,8 +240,8 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
 
   const sortedConfigs = filteredConfigs?.sort((a, b) => {
     const statusOrder = { critical: 0, warning: 1, unknown: 2, attention: 3, ok: 4 };
-    const aOrder = a.last_status ? statusOrder[a.last_status] : 5;
-    const bOrder = b.last_status ? statusOrder[b.last_status] : 5;
+    const aOrder = a.status ? statusOrder[a.status] : 5;
+    const bOrder = b.status ? statusOrder[b.status] : 5;
     return aOrder - bOrder;
   });
 
@@ -362,7 +362,7 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
             const statusCounts = groupProbes.reduce(
               (acc, c) => {
                 if (!c.enabled) return acc; // Don't count paused probes in status
-                const status = c.last_status || 'unknown';
+                const status = c.status || 'unknown';
                 const count = status === 'attention' ? c.attention_count ?? 1 : 1;
                 acc[status] = (acc[status] || 0) + count;
                 return acc;

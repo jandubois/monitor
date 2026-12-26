@@ -444,9 +444,10 @@ func (s *Server) recordResult(ctx context.Context, configID int, status string, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// The acknowledged status can differ from the last result's status. If
-	// the new result then has the acknowledged status, it is still a new alarm,
-	// so the acknowledgement ends.
+	// The acknowledged status can differ from the last result's status, because
+	// the user can acknowledge an overdue probe whose last result is ok. If the
+	// new result then has the acknowledged status, it is still a new alarm, so
+	// the acknowledgement ends.
 	// The query reads the last result, so it has to run before the insert.
 	_, err = tx.ExecContext(ctx, `
 		UPDATE probe_configs AS pc SET acknowledged_status = NULL

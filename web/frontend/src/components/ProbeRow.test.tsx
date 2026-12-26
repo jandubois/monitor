@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ProbeRow } from './ProbeRow';
 import type { ProbeConfig } from '../api/types';
@@ -20,141 +20,46 @@ function makeConfig(overrides: Partial<ProbeConfig> = {}): ProbeConfig {
   };
 }
 
-describe('ProbeRow overdue detection', () => {
-  beforeEach(() => {
-    // Mock current time to 2024-01-15T12:00:00Z
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2024-01-15T12:00:00Z'));
-  });
+describe('ProbeRow overdue display', () => {
+  const nextRunAt = '2024-01-15T12:00:00Z'; // in the past
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('shows no overdue badge when probe is on schedule', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T12:30:00Z', // 30 minutes in the future
-      last_status: 'ok',
-    });
-
-    render(<ProbeRow config={config} />);
-
-    expect(screen.queryByText('overdue')).not.toBeInTheDocument();
-  });
-
-  it('shows no overdue badge when pending but within threshold', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T11:59:00Z', // 1 minute ago
-      timeout_seconds: 60, // 3x = 180 seconds
-      last_status: 'ok',
-    });
-
-    render(<ProbeRow config={config} />);
-
-    expect(screen.queryByText('overdue')).not.toBeInTheDocument();
-  });
-
-  it('shows overdue badge when past 3x timeout threshold', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T11:55:00Z', // 5 minutes ago
-      timeout_seconds: 60, // 3x = 180 seconds = 3 minutes
-      last_status: 'ok',
-    });
-
-    render(<ProbeRow config={config} />);
+  it('shows an overdue probe', () => {
+    render(<ProbeRow config={makeConfig({ next_run_at: nextRunAt, overdue: true })} />);
 
     expect(screen.getByText('overdue')).toBeInTheDocument();
+    expect(screen.getByText('| overdue')).toHaveClass('text-orange-600');
   });
 
-  it('escalates ok status to warning when overdue', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T11:55:00Z', // 5 minutes ago
-      timeout_seconds: 60,
-      interval: '1h',
-      last_status: 'ok',
-    });
+  it('shows a late probe that is not overdue as pending', () => {
+    render(<ProbeRow config={makeConfig({ next_run_at: nextRunAt })} />);
 
-    render(<ProbeRow config={config} />);
-
-    // The status indicator should be yellow (warning), not green (ok)
-    const statusIndicator = document.querySelector('.bg-yellow-500');
-    expect(statusIndicator).toBeInTheDocument();
-  });
-
-  it('escalates to critical when overdue by more than interval', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T10:00:00Z', // 2 hours ago
-      timeout_seconds: 60,
-      interval: '1h', // interval is 1 hour
-      last_status: 'ok',
-    });
-
-    render(<ProbeRow config={config} />);
-
-    // The status indicator should be red (critical)
-    const statusIndicator = document.querySelector('.bg-red-500');
-    expect(statusIndicator).toBeInTheDocument();
-  });
-
-  it('keeps warning status when overdue', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T11:55:00Z', // 5 minutes ago
-      timeout_seconds: 60,
-      last_status: 'warning',
-    });
-
-    render(<ProbeRow config={config} />);
-
-    // Should still show warning (no escalation needed)
-    const statusIndicator = document.querySelector('.bg-yellow-500');
-    expect(statusIndicator).toBeInTheDocument();
-  });
-
-  it('keeps critical status when overdue', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T11:55:00Z', // 5 minutes ago
-      timeout_seconds: 60,
-      last_status: 'critical',
-    });
-
-    render(<ProbeRow config={config} />);
-
-    // Should still show critical (no change)
-    const statusIndicator = document.querySelector('.bg-red-500');
-    expect(statusIndicator).toBeInTheDocument();
+    expect(screen.queryByText('overdue')).not.toBeInTheDocument();
+    expect(screen.getByText('| pending')).not.toHaveClass('text-orange-600');
   });
 
   it('does not show overdue badge when paused', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T11:00:00Z', // 1 hour ago
-      timeout_seconds: 60,
-      enabled: false, // paused
-      last_status: 'ok',
-    });
-
-    render(<ProbeRow config={config} />);
+    render(<ProbeRow config={makeConfig({ next_run_at: nextRunAt, enabled: false })} />);
 
     expect(screen.queryByText('overdue')).not.toBeInTheDocument();
     expect(screen.getByText('paused')).toBeInTheDocument();
   });
 
   it('does not show overdue badge when running', () => {
-    const config = makeConfig({
-      next_run_at: '2024-01-15T11:00:00Z', // 1 hour ago
-      timeout_seconds: 60,
-      last_status: 'ok',
-    });
-
-    render(<ProbeRow config={config} isRunning={true} />);
+    render(<ProbeRow config={makeConfig({ next_run_at: nextRunAt, overdue: true })} isRunning={true} />);
 
     expect(screen.queryByText('overdue')).not.toBeInTheDocument();
+    expect(screen.getByText('| running')).toBeInTheDocument();
   });
 });
 
 describe('ProbeRow status color', () => {
-  it('shows attention in blue', () => {
-    render(<ProbeRow config={makeConfig({ last_status: 'attention' })} />);
+  it.each([
+    ['attention', 'bg-blue-500'],
+    ['warning', 'bg-yellow-500'],
+    ['critical', 'bg-red-500'],
+  ] as const)('shows the status %s from the server', (status, color) => {
+    const { container } = render(<ProbeRow config={makeConfig({ last_status: 'ok', status })} />);
 
-    expect(document.querySelector('.bg-blue-500')).toBeInTheDocument();
+    expect(container.querySelector(`.${color}`)).toBeInTheDocument();
   });
 });

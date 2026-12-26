@@ -12,7 +12,8 @@ function makeConfig(id: number, name: string, status: string, attentionCount?: n
     enabled: true,
     interval: '1h',
     timeout_seconds: 60,
-    last_status: status,
+    last_status: 'ok',
+    status,
     attention_count: attentionCount,
   };
 }

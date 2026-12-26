@@ -63,7 +63,7 @@ export function ProbeCard({ config, onStatusClick, onEdit, onRerun, onPauseToggl
           className="hover:opacity-80 transition-opacity"
           title="View details"
         >
-          <StatusBadge status={config.last_status} />
+          <StatusBadge status={config.status} />
         </button>
       </div>
 

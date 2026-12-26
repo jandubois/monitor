@@ -1,0 +1,130 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/jandubois/monitor/internal/probe"
+)
+
+func TestProbeStateStatus(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	const threshold = 3 * time.Minute // three times the timeout of 60 seconds
+	for _, tt := range []struct {
+		name       string
+		lastStatus probe.Status
+		late       time.Duration
+		change     func(*probeState) // nil if the probe has the default settings
+		want       string            // status, condition, overdue
+	}{
+		{"on schedule", "ok", -time.Minute, nil, "ok ok false"},
+		{"late by the threshold", "ok", threshold, nil, "ok ok false"},
+		{"just overdue", "ok", threshold + time.Second, nil, "warning warning true"},
+		{"late by one interval", "ok", time.Hour, nil, "warning warning true"},
+		{"late by more than one interval", "ok", time.Hour + time.Second, nil, "critical critical true"},
+
+		{"interval below the threshold, not overdue", "ok", threshold, func(p *probeState) { p.interval = "1m" }, "ok ok false"},
+		{"interval below the threshold, overdue", "ok", threshold + time.Second, func(p *probeState) { p.interval = "1m" }, "critical critical true"},
+		{"interval of 0", "ok", 48 * time.Hour, func(p *probeState) { p.interval = "0" }, "warning warning true"},
+		{"disabled", "ok", 48 * time.Hour, func(p *probeState) { p.enabled = false }, "ok ok false"},
+		{"not scheduled", "ok", 0, func(p *probeState) { p.nextRunAt = time.Time{} }, "ok ok false"},
+
+		{"overdue keeps warning", "warning", 48 * time.Hour, nil, "warning warning true"},
+		{"overdue keeps critical", "critical", 5 * time.Minute, nil, "critical critical true"},
+		{"overdue replaces unknown", "unknown", 5 * time.Minute, nil, "warning warning true"},
+		{"overdue replaces attention", "attention", 5 * time.Minute, nil, "warning warning true"},
+		{"overdue without results", "", 5 * time.Minute, nil, "warning warning true"},
+		{"no results", "", 0, nil, "  false"},
+
+		{"open incident", "ok", 0, func(p *probeState) { p.openIncidents = 1 }, "critical ok false"},
+		{"open incident, overdue", "ok", 5 * time.Minute, func(p *probeState) { p.openIncidents = 1 }, "critical warning true"},
+		{"open incident, disabled", "warning", 0, func(p *probeState) { p.enabled, p.openIncidents = false, 1 }, "critical warning false"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			state := probeState{lastStatus: tt.lastStatus, enabled: true, nextRunAt: now.Add(-tt.late), timeoutSeconds: 60, interval: "1h"}
+			if tt.change != nil {
+				tt.change(&state)
+			}
+			status, condition, overdue := state.status(now)
+			if got := fmt.Sprintf("%s %s %t", status, condition, overdue); got != tt.want {
+				t.Errorf("expected %q, got %q", tt.want, got)
+			}
+		})
+	}
+}
+
+// setLate makes the next run of probe 1 late by the given number of minutes.
+func (a *apiTest) setLate(t *testing.T, minutes int) {
+	t.Helper()
+	a.exec(t, fmt.Sprintf(`UPDATE probe_configs SET next_run_at = datetime('now', '-%d minutes') WHERE id = 1`, minutes))
+}
+
+// expectState compares probe 1's status fields with want. The response must omit
+// every status field that isn't in want.
+func (a *apiTest) expectState(t *testing.T, want string) {
+	t.Helper()
+	config := a.probeConfig(t, 1)
+	got := ""
+	for _, field := range []string{"status", "condition_status", "attention_count", "overdue", "acknowledged", "alarm"} {
+		if value, ok := config[field]; ok {
+			got += fmt.Sprintf(" %s=%v", field, value)
+		}
+	}
+	if got != " "+want {
+		t.Fatalf("expected %s\ngot     %s", want, got)
+	}
+}
+
+func (a *apiTest) acknowledge(t *testing.T, status string) {
+	t.Helper()
+	a.expectStatus(t, http.StatusOK, "PUT", "/api/probe-configs/1/acknowledge", fmt.Sprintf(`{"status": %q}`, status))
+}
+
+func TestAcknowledgedOverdueProbeAlarmsAgain(t *testing.T) {
+	a := newAPITest(t)
+	a.pushResult(t, 0, "ok", "null")
+	a.expectState(t, "status=ok condition_status=ok")
+
+	a.setLate(t, 10)
+	a.expectState(t, "status=warning condition_status=warning overdue=true alarm=true")
+	a.acknowledge(t, "warning")
+	a.expectState(t, "status=warning condition_status=warning overdue=true acknowledged=true")
+
+	a.setLate(t, 120)
+	a.expectState(t, "status=critical condition_status=critical overdue=true alarm=true")
+
+	a.exec(t, `UPDATE probe_configs SET enabled = 0`)
+	a.expectState(t, "status=ok condition_status=ok")
+	a.expectStatus(t, http.StatusConflict, "PUT", "/api/probe-configs/1/acknowledge", `{"status": "critical"}`)
+}
+
+func TestAcknowledgedConditionWithOpenIncident(t *testing.T) {
+	a := newAPITest(t)
+	if code := a.postResult(t, 1, 0, "warning", `, "incidents": [{"key": "a", "summary": "A"}]`); code != http.StatusOK {
+		t.Fatalf("push result: status %d", code)
+	}
+	a.acknowledge(t, "warning")
+	a.expectState(t, "status=critical condition_status=warning acknowledged=true alarm=true")
+
+	a.exec(t, `UPDATE probe_configs SET enabled = 0`)
+	a.expectState(t, "status=critical condition_status=warning acknowledged=true")
+	a.exec(t, `UPDATE probe_configs SET enabled = 1`)
+
+	a.expectStatus(t, http.StatusOK, "PUT", "/api/incidents/1/acknowledge", "")
+	a.expectState(t, "status=warning condition_status=warning acknowledged=true")
+}
+
+func TestAlarmForUnknownAndAttention(t *testing.T) {
+	a := newAPITest(t)
+	a.pushResult(t, 0, "unknown", "null")
+	a.expectState(t, "status=unknown condition_status=unknown alarm=true")
+	a.acknowledge(t, "unknown")
+	a.expectState(t, "status=unknown condition_status=unknown acknowledged=true")
+
+	a.pushResult(t, 1, "attention", "null")
+	a.expectState(t, "status=attention condition_status=attention attention_count=1")
+	a.setLate(t, 10)
+	a.expectState(t, "status=warning condition_status=warning overdue=true alarm=true")
+}

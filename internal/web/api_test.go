@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 type apiTest struct {
 	server *Server
 	url    string
+	start  time.Time // execution time of the result for minute 0
 }
 
 func newAPITest(t *testing.T) *apiTest {
@@ -23,7 +25,7 @@ func newAPITest(t *testing.T) *apiTest {
 	server := testServer(t)
 	api := httptest.NewServer(server.routes())
 	t.Cleanup(api.Close)
-	a := &apiTest{server: server, url: api.URL}
+	a := &apiTest{server: server, url: api.URL, start: time.Now()}
 	a.exec(t, `INSERT INTO watchers (id, name, token, approved) VALUES (1, 'w', 'watcher-token', 1)`)
 	a.exec(t, `INSERT INTO probe_types (id, name, version) VALUES (1, 'debug', '1.0.0')`)
 	a.exec(t, `INSERT INTO probe_configs (id, probe_type_id, watcher_id, name, interval) VALUES (1, 1, 1, 'Probe', '1h'), (2, 1, 1, 'Probe 2', '1h')`)
@@ -68,11 +70,11 @@ func (a *apiTest) expectStatus(t *testing.T, want int, method, path, body string
 	}
 }
 
-// postResult reports a probe result executed the given number of minutes after a fixed start time.
+// postResult reports a probe result executed the given number of minutes after a.start.
 // fields holds additional JSON fields, each with a leading comma.
 func (a *apiTest) postResult(t *testing.T, configID, minute int, status, fields string) int {
 	t.Helper()
-	executedAt := time.Date(2026, 1, 1, 0, minute, 0, 0, time.UTC).Format(time.RFC3339)
+	executedAt := a.start.Add(time.Duration(minute) * time.Minute).Format(time.RFC3339)
 	body := fmt.Sprintf(`{"probe_config_id": %d, "status": %q, "message": "m", "scheduled_at": %q, "executed_at": %q%s}`,
 		configID, status, executedAt, executedAt, fields)
 	code, _ := a.request(t, "POST", "/api/push/result", "watcher-token", body)
@@ -95,7 +97,8 @@ func (a *apiTest) pushIncidents(t *testing.T, configID, minute int, incidents st
 	}
 }
 
-// probeConfig returns the given probe from the list of probe configs.
+// probeConfig returns the given probe from the list of probe configs. It fails
+// the test if the probe's own endpoint returns something else.
 func (a *apiTest) probeConfig(t *testing.T, id int) map[string]any {
 	t.Helper()
 
@@ -106,6 +109,14 @@ func (a *apiTest) probeConfig(t *testing.T, id int) map[string]any {
 	}
 	for _, config := range configs {
 		if config["id"] == float64(id) {
+			_, body := a.request(t, "GET", fmt.Sprintf("/api/probe-configs/%d", id), "test-token", "")
+			var single map[string]any
+			if err := json.Unmarshal([]byte(body), &single); err != nil {
+				t.Fatalf("decode probe config: %v", err)
+			}
+			if !reflect.DeepEqual(single, config) {
+				t.Fatalf("probe config %d differs:\nlist   %v\nsingle %v", id, config, single)
+			}
 			return config
 		}
 	}

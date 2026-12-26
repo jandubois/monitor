@@ -89,7 +89,7 @@ export function ProbeDetail({ config: initialConfig, onBack, onConfigUpdated }: 
             >
               Edit
             </button>
-            <StatusBadge status={config.last_status} size="lg" />
+            <StatusBadge status={config.status} size="lg" />
           </div>
         </div>
 

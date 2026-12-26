@@ -292,9 +292,23 @@ DELETE /api/notification-channels/{id}
 POST   /api/notification-channels/{id}/test
 ```
 
-To acknowledge an alarm, send the status that the user saw, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if the probe's status has changed since. The acknowledgement ends when a result has a different status.
+To acknowledge an alarm, send the probe's `condition_status`, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if `condition_status` has changed since. The acknowledgement ends when a result has a different status. If the status came from the probe being overdue (rule 3 below), it ends with the next result.
 
-In the list of configs, `acknowledged` is `true` if the user has acknowledged the probe's last status, and `incidents` lists the probe's open incidents. The server omits `acknowledged` when it isn't `true`, and `incidents` when none are open.
+`GET /api/probe-configs` and `GET /api/probe-configs/{id}` return each probe's settings, its last result, and these fields:
+
+- `status`: The status to show. The first matching rule decides:
+  1. `critical` if the probe has an open incident
+  2. The status of the last result if it is `critical` or `warning`
+  3. If the probe is overdue, `critical` when it is late by more than its interval, otherwise `warning`
+  4. The status of the last result
+- `condition_status`: The same, but without rule 1, so it ignores open incidents.
+- `overdue`: `true` if the next run is late by more than three times the timeout. A disabled probe is never overdue.
+- `acknowledged`: `true` if the user has acknowledged the current `condition_status`.
+- `alarm`: `true` if the probe has an open incident, or if its `condition_status` is `critical`, `warning`, or `unknown` and isn't acknowledged. A disabled probe never has an alarm.
+- `incidents`: The probe's open incidents.
+- `attention_count`: The number of waiting items if `status` is `attention`.
+
+The server omits `overdue`, `acknowledged`, and `alarm` when they aren't `true`, and `incidents` when none are open. It omits `status` and `condition_status` if the probe doesn't have results yet and isn't overdue.
 
 ### Push API (Watchers)
 

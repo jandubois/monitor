@@ -112,12 +112,26 @@ func (s *Server) handleAcknowledgeIncident(w http.ResponseWriter, r *http.Reques
 	_ = json.NewEncoder(w).Encode(map[string]bool{"acknowledged": true})
 }
 
-// currentStatus returns the probe's current status, or "" if it doesn't have
-// results yet. The error is sql.ErrNoRows if the probe config doesn't exist.
-func currentStatus(ctx context.Context, tx *sql.Tx, configID int) (probe.Status, error) {
-	var status sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT `+lastStatusQuery+` FROM probe_configs pc WHERE pc.id = ?`, configID).Scan(&status)
-	return probe.Status(status.String), err
+// currentCondition returns the status that the probe would have without open
+// incidents, or "" if it doesn't have results yet and isn't overdue. The error
+// is sql.ErrNoRows if the probe config doesn't exist.
+func currentCondition(ctx context.Context, tx *sql.Tx, configID int) (probe.Status, error) {
+	var state probeState
+	var lastStatus sql.NullString
+	var enabled int
+	var nextRunAt db.NullTime
+	err := tx.QueryRowContext(ctx, `
+		SELECT `+lastStatusQuery+`, pc.enabled, pc.next_run_at, pc.timeout_seconds, pc.interval
+		FROM probe_configs pc WHERE pc.id = ?
+	`, configID).Scan(&lastStatus, &enabled, &nextRunAt, &state.timeoutSeconds, &state.interval)
+	if err != nil {
+		return "", err
+	}
+	state.lastStatus = probe.Status(lastStatus.String)
+	state.enabled = enabled != 0
+	state.nextRunAt = nextRunAt.Time
+	_, condition, _ := state.status(time.Now())
+	return condition, nil
 }
 
 func (s *Server) handleAcknowledgeProbe(w http.ResponseWriter, r *http.Request) {
@@ -125,15 +139,13 @@ func (s *Server) handleAcknowledgeProbe(w http.ResponseWriter, r *http.Request) 
 	id, _ := strconv.Atoi(r.PathValue("id"))
 
 	var req struct {
-		Status probe.Status `json:"status"` // The status that the user saw
+		Status probe.Status `json:"status"` // The condition_status that the user saw
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	switch req.Status {
-	case probe.StatusCritical, probe.StatusWarning, probe.StatusUnknown:
-	default:
+	if !isAlarm(req.Status) {
 		http.Error(w, "status must be critical, warning, or unknown", http.StatusBadRequest)
 		return
 	}
@@ -145,7 +157,7 @@ func (s *Server) handleAcknowledgeProbe(w http.ResponseWriter, r *http.Request) 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	status, err := currentStatus(ctx, tx, id)
+	condition, err := currentCondition(ctx, tx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "probe config not found", http.StatusNotFound)
 		return
@@ -156,8 +168,8 @@ func (s *Server) handleAcknowledgeProbe(w http.ResponseWriter, r *http.Request) 
 	}
 	// Reject an outdated status, or the user would silence an alarm that they
 	// haven't seen.
-	if status != req.Status {
-		http.Error(w, fmt.Sprintf("the probe's status isn't %s", req.Status), http.StatusConflict)
+	if condition != req.Status {
+		http.Error(w, fmt.Sprintf("the probe's condition_status isn't %s", req.Status), http.StatusConflict)
 		return
 	}
 
