@@ -102,7 +102,9 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
     setRunningProbes(prev => new Set(prev).add(id));
 
     const pollForResult = async () => {
-      const startTime = Date.now();
+      // The server stores the time of a run in whole seconds, so round down to not
+      // miss a run that ends within this second.
+      const startTime = Math.floor(Date.now() / 1000) * 1000;
       for (let i = 0; i < 30; i++) {
         await new Promise(r => setTimeout(r, 1000));
         await queryClient.refetchQueries({ queryKey: ['probeConfigs'] });
@@ -110,7 +112,7 @@ export function Dashboard({ onProbeClick, onFailuresClick }: DashboardProps) {
         const config = configs?.find(c => c.id === id);
         if (config?.last_executed_at) {
           const lastRun = new Date(config.last_executed_at).getTime();
-          if (lastRun > startTime) {
+          if (lastRun >= startTime) {
             setRunningProbes(prev => {
               const next = new Set(prev);
               next.delete(id);

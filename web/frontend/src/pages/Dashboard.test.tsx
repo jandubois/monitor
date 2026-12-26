@@ -106,6 +106,23 @@ describe('Dashboard', () => {
     await waitFor(() => expect(requests).toEqual([request]));
   });
 
+  it('notices a run that finishes in the same second as the click', async () => {
+    // The server stores the time of a run without the fraction of the second.
+    let lastExecuted = '2024-01-15T12:00:00Z';
+    renderDashboard(
+      () => [{ ...makeConfig(1, 'Probe', 'ok'), last_executed_at: lastExecuted }],
+      () => {
+        lastExecuted = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
+        return Response.json({ status: 'triggered' });
+      },
+    );
+
+    await userEvent.click(await screen.findByTitle('Rerun'));
+
+    expect(await screen.findByTitle('Running...')).toBeInTheDocument();
+    expect(await screen.findByTitle('Rerun', {}, { timeout: 3000 })).toBeInTheDocument();
+  });
+
   it('shows the new status after the server rejects an outdated acknowledgement', async () => {
     let status = 'critical';
     renderDashboard(
