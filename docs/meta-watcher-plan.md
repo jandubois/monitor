@@ -21,7 +21,7 @@ Monitor the monitoring system itself. Detect and alert when watchers malfunction
 ```
 
 **Key decisions:**
-- Meta-watcher uses the privileged user token (AUTH_TOKEN), not a watcher token
+- Meta-watcher uses the privileged user token (AUTH_TOKEN) for the user API, and derives its own watcher token from it
 - Accesses data via API only (no direct database access)
 - Reports findings as probe results through normal watcher protocol
 - Auto-creates probe configs for each monitored watcher

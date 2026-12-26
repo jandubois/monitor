@@ -251,6 +251,7 @@ The system uses separate tokens for users and watchers:
 - Stored in `~/.config/monitor/<name>.token`
 - Token sent during registration and subsequent requests
 - New watchers require approval before becoming active
+- The meta-watcher doesn't store a token. It derives its own from `AUTH_TOKEN` with HMAC-SHA256, so it needs a new approval after `AUTH_TOKEN` changes. It sends the admin token only to the user API
 
 **Watcher approval flow:**
 1. Watcher starts and registers with web service

@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -41,13 +42,14 @@ func init() {
 }
 
 type metaWatcher struct {
-	webURL      string
-	callbackURL string
-	apiPort     int
-	token       string
-	threshold   time.Duration
-	interval    time.Duration
-	client      *http.Client
+	webURL       string
+	callbackURL  string
+	apiPort      int
+	token        string // Admin token for the user API
+	watcherToken string // Our own token as a watcher
+	threshold    time.Duration
+	interval     time.Duration
+	client       *http.Client
 
 	// Registration state
 	watcherID   int
@@ -139,6 +141,14 @@ type probeConfigResponse struct {
 	ID int `json:"id"`
 }
 
+// deriveWatcherToken returns the meta-watcher's own watcher token. It depends only
+// on the admin token, so it stays the same after a restart without being stored.
+func deriveWatcherToken(adminToken string) string {
+	mac := hmac.New(sha256.New, []byte(adminToken))
+	mac.Write([]byte("meta-watcher token"))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func runMetaWatcher(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -171,6 +181,7 @@ func runMetaWatcher(cmd *cobra.Command, args []string) error {
 		callbackURL:  callbackURL,
 		apiPort:      apiPort,
 		token:        token,
+		watcherToken: deriveWatcherToken(token),
 		threshold:    threshold,
 		interval:     interval,
 		client:       &http.Client{Timeout: 30 * time.Second},
@@ -229,7 +240,7 @@ func (mw *metaWatcher) runAPIServer(ctx context.Context) {
 	// Health endpoint (includes token hash for callback URL verification)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		hash := sha256.Sum256([]byte(mw.token))
+		hash := sha256.Sum256([]byte(mw.watcherToken))
 		tokenHash := hex.EncodeToString(hash[:])
 		resp := fmt.Sprintf(`{"status":"ok","name":"meta-watcher","token_hash":%q}`, tokenHash)
 		_, _ = w.Write([]byte(resp))
@@ -237,9 +248,9 @@ func (mw *metaWatcher) runAPIServer(ctx context.Context) {
 
 	// Trigger endpoint
 	mux.HandleFunc("POST /trigger/{id}", func(w http.ResponseWriter, r *http.Request) {
-		// Verify auth token
+		// Verify watcher token
 		auth := r.Header.Get("Authorization")
-		if auth != "Bearer "+mw.token {
+		if auth != "Bearer "+mw.watcherToken {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -282,7 +293,7 @@ func (mw *metaWatcher) register(ctx context.Context) error {
 	req := registerRequest{
 		Name:        "meta-watcher",
 		Version:     "1.0.0",
-		Token:       mw.token,
+		Token:       mw.watcherToken,
 		CallbackURL: mw.callbackURL,
 		ProbeTypes: []registerProbe{
 			{
@@ -317,7 +328,7 @@ func (mw *metaWatcher) register(ctx context.Context) error {
 	}
 
 	var resp registerResponse
-	if err := mw.postJSON(ctx, "/api/push/register", req, &resp, false); err != nil {
+	if err := mw.postJSON(ctx, "/api/push/register", req, &resp, ""); err != nil {
 		return err
 	}
 
@@ -484,7 +495,7 @@ func (mw *metaWatcher) ensureProbeConfig(ctx context.Context, w watcherInfo) (in
 	}
 
 	var resp probeConfigResponse
-	if err := mw.postJSON(ctx, "/api/probe-configs", cfg, &resp, true); err != nil {
+	if err := mw.postJSON(ctx, "/api/probe-configs", cfg, &resp, mw.token); err != nil {
 		return 0, err
 	}
 
@@ -558,7 +569,7 @@ func (mw *metaWatcher) pushResult(ctx context.Context, configID int, status, sum
 		"executed_at":     time.Now().UTC(),
 	}
 
-	return mw.postJSON(ctx, "/api/push/result", body, nil, true)
+	return mw.postJSON(ctx, "/api/push/result", body, nil, mw.watcherToken)
 }
 
 func (mw *metaWatcher) getJSON(ctx context.Context, path string, response any) error {
@@ -620,7 +631,8 @@ func (mw *metaWatcher) putJSON(ctx context.Context, path string, body any) error
 	return nil
 }
 
-func (mw *metaWatcher) postJSON(ctx context.Context, path string, body any, response any, useAuth bool) error {
+// postJSON sends a POST request with the given token, or without one if it is empty.
+func (mw *metaWatcher) postJSON(ctx context.Context, path string, body any, response any, token string) error {
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -631,8 +643,8 @@ func (mw *metaWatcher) postJSON(ctx context.Context, path string, body any, resp
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if useAuth {
-		req.Header.Set("Authorization", "Bearer "+mw.token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
 	resp, err := mw.client.Do(req)
