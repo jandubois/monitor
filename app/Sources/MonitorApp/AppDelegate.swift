@@ -5,6 +5,7 @@ import MonitorKit
   private let store: MonitorStore
   private let preferences = Preferences()
   private let settingsWindow: SettingsWindow
+  private let notifier: Notifier
   private let statusItem: StatusItem
   private var activity: (any NSObjectProtocol)?
 
@@ -12,10 +13,11 @@ import MonitorKit
     let client = MonitorClient()
     store = MonitorStore(fetch: client.probes)
     settingsWindow = SettingsWindow(store: store, preferences: preferences)
+    notifier = Notifier(store: store, preferences: preferences)
     statusItem = StatusItem(
       store: store,
       detail: ProbeDetail(store: store, send: client.send, results: client.results),
-      preferences: preferences, openSettings: settingsWindow.show)
+      preferences: preferences, notifier: notifier, openSettings: settingsWindow.show)
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -26,6 +28,7 @@ import MonitorKit
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
     statusItem.install()
+    notifier.start { [statusItem] in statusItem.showPopover(probeID: $0) }
     Task {
       let settings = await preferences.loadSettings()
       // The user may have saved new settings while the keychain asked for its password.
@@ -41,6 +44,10 @@ import MonitorKit
     settingsWindow.show()
   }
 
+  @objc private func quit() {
+    NSApp.terminate(nil)
+  }
+
   /// The menu bar never shows this menu, because the app is an LSUIElement. But without it, key
   /// equivalents such as Cmd-V don't work in the text fields.
   private func mainMenu() -> NSMenu {
@@ -51,7 +58,8 @@ import MonitorKit
     appMenu.addItem(
       withTitle: "Close Window", action: #selector(NSWindow.performClose), keyEquivalent: "w")
     appMenu.addItem(
-      withTitle: "Quit Monitor", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+      withTitle: notifier.permission.quitTitle, action: #selector(quit), keyEquivalent: "q"
+    ).target = self
 
     let editMenu = NSMenu(title: "Edit")
     editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -68,5 +76,13 @@ import MonitorKit
       menu.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu
     }
     return menu
+  }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    guard menuItem.action == #selector(quit) else { return true }
+    menuItem.title = notifier.permission.quitTitle
+    return notifier.permission.canQuit
   }
 }

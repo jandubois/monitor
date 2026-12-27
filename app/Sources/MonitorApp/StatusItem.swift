@@ -8,6 +8,7 @@ import SwiftUI
   private let store: MonitorStore
   private let detail: ProbeDetail
   private let preferences: Preferences
+  private let notifier: Notifier
   private let openSettings: () -> Void
   private let popover = NSPopover()
   private var item: NSStatusItem?
@@ -15,11 +16,12 @@ import SwiftUI
 
   init(
     store: MonitorStore, detail: ProbeDetail, preferences: Preferences,
-    openSettings: @escaping () -> Void
+    notifier: Notifier, openSettings: @escaping () -> Void
   ) {
     self.store = store
     self.detail = detail
     self.preferences = preferences
+    self.notifier = notifier
     self.openSettings = openSettings
   }
 
@@ -56,16 +58,22 @@ import SwiftUI
   }
 
   @objc private func togglePopover() {
-    guard let button = item?.button else { return }
     if popover.isShown {
       popover.performClose(nil)
-      return
+    } else {
+      showPopover(probeID: nil)
     }
-    detail.select(nil)
+  }
+
+  /// Shows the probe's details, or the list if the id is nil.
+  func showPopover(probeID: Int?) {
+    guard let button = item?.button else { return }
+    detail.select(probeID)
+    Task { await notifier.readPermission() }
     // A new view starts with the list of ok probes collapsed.
     let content = NSHostingController(
       rootView: PopoverView(
-        store: store, detail: detail, preferences: preferences,
+        store: store, detail: detail, preferences: preferences, notifier: notifier,
         openSettings: { [weak self] in
           self?.popover.performClose(nil)
           self?.openSettings()
@@ -73,11 +81,17 @@ import SwiftUI
         openDashboard: { [weak self] url in
           self?.popover.performClose(nil)
           NSWorkspace.shared.open(url)
+        },
+        openNotificationSettings: { [weak self] in
+          self?.popover.performClose(nil)
+          self?.notifier.openSystemSettings()
         }))
     content.sizingOptions = .preferredContentSize
     popover.contentViewController = content
     // Only an active app's popover gets key presses and closes on a click elsewhere.
     NSApp.activate()
+    // Call this even if `isShown` is true. A click on a notification can close an open popover, and
+    // `isShown` stays true until the popover has closed.
     popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     content.view.window?.makeKey()
   }

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ProbeStatus: String, Decodable, Sendable {
+public enum ProbeStatus: String, Codable, Sendable {
   case ok, attention, warning, critical, unknown
 
   /// Decodes a status as `unknown` if this version of the app doesn't know it. Otherwise, one

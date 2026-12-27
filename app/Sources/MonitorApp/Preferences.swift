@@ -2,11 +2,12 @@ import Foundation
 import MonitorKit
 import Observation
 
-/// What the app keeps between launches. The URL and the pins are in UserDefaults, and the
-/// token is in the keychain.
+/// What the app keeps between launches. The token is in the keychain, and everything else is in
+/// UserDefaults.
 @MainActor @Observable final class Preferences {
   private static let serverURLKey = "serverURL"
   private static let pinnedKey = "pinnedProbes"
+  private static let notificationMemoryKey = "notificationMemory"
 
   private(set) var pinned: Set<Int>
 
@@ -16,6 +17,19 @@ import Observation
 
   var serverURL: String {
     UserDefaults.standard.string(forKey: Self.serverURLKey) ?? ""
+  }
+
+  /// Empty if the app hasn't stored one yet or can't read it.
+  var notificationMemory: NotificationMemory {
+    get {
+      UserDefaults.standard.data(forKey: Self.notificationMemoryKey)
+        .flatMap { try? JSONDecoder().decode(NotificationMemory.self, from: $0) }
+        ?? NotificationMemory()
+    }
+    set {
+      UserDefaults.standard.set(
+        try? JSONEncoder().encode(newValue), forKey: Self.notificationMemoryKey)
+    }
   }
 
   func setPinned(_ isPinned: Bool, probe: Probe) {

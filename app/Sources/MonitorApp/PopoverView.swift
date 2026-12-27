@@ -6,8 +6,10 @@ struct PopoverView: View {
   let store: MonitorStore
   let detail: ProbeDetail
   let preferences: Preferences
+  let notifier: Notifier
   let openSettings: () -> Void
   let openDashboard: (URL) -> Void
+  let openNotificationSettings: () -> Void
   @State private var showsMore = false
 
   var body: some View {
@@ -19,6 +21,10 @@ struct PopoverView: View {
       } else {
         content
         Divider()
+        if let problem = notifier.permission.problem {
+          notificationProblem(problem)
+          Divider()
+        }
         footer
       }
     }
@@ -54,6 +60,21 @@ struct PopoverView: View {
 
   private var host: String { store.settings?.url.host() ?? "the server" }
 
+  private func notificationProblem(_ problem: NotificationPermission.Problem) -> some View {
+    HStack(alignment: .firstTextBaseline) {
+      Text(problem.message)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      if problem == .off {
+        Button("Turn On…", action: openNotificationSettings)
+          .accessibilityLabel("Turn on notifications in System Settings")
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+  }
+
   private var footer: some View {
     HStack {
       Button("Open dashboard") {
@@ -66,7 +87,8 @@ struct PopoverView: View {
       Spacer()
       Menu {
         Button("Settings…", action: openSettings)
-        Button("Quit Monitor") { NSApp.terminate(nil) }
+        Button(notifier.permission.quitTitle) { NSApp.terminate(nil) }
+          .disabled(!notifier.permission.canQuit)
       } label: {
         Image(systemName: "gearshape")
       }

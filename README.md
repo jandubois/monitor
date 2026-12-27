@@ -101,6 +101,8 @@ If several Macs share this folder, quit the app on all of them before you instal
 
 Enter the server's URL and its [limited token](docs/architecture.md#authentication) in the app's settings.
 
+The app sends a macOS notification when an alarm starts, gets worse or ends, and for each new incident. Click the notification to see the probe's details. macOS asks whether to allow notifications after the app first connects to the server.
+
 ## API
 
 All endpoints require `Authorization: Bearer <token>` header.
