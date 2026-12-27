@@ -34,21 +34,16 @@ public struct ProbeList: Sendable {
     for probe in byName {
       if probe.alarm == true {
         alarms.append(probe)
-      } else if !probe.enabled {
-        inactive.append(Inactive(probe: probe, reason: .paused))
+      } else if let reason = probe.inactiveReason {
+        inactive.append(Inactive(probe: probe, reason: reason))
       } else if probe.isAcknowledged {
         acknowledged.append(probe)
       } else if probe.status == .attention {
         attention.append(probe)
-      } else if probe.status == .ok {
-        if pinnedIDs.contains(probe.id) { pinned.append(probe) } else { ok.append(probe) }
-      } else if probe.status == nil {
-        inactive.append(Inactive(probe: probe, reason: .noResults))
+      } else if pinnedIDs.contains(probe.id) {
+        pinned.append(probe)
       } else {
-        // The API doesn't say whether the watcher is paused. But for an enabled probe with a
-        // critical, warning or unknown status, the server omits `alarm` only if the watcher is
-        // paused or the user has acknowledged the status. Acknowledged probes are handled above.
-        inactive.append(Inactive(probe: probe, reason: .paused))
+        ok.append(probe)
       }
     }
     // The sort is stable, so probes with the same severity stay in name order.
@@ -75,9 +70,19 @@ public struct ProbeList: Sendable {
 }
 
 extension Probe {
-  /// Must agree with `isAcknowledged` in web/frontend/src/utils/alarms.ts.
-  fileprivate var isAcknowledged: Bool {
-    enabled && acknowledged == true && (incidents ?? []).isEmpty
+  /// Why the probe counts as inactive, or nil if it doesn't.
+  public var inactiveReason: InactiveReason? {
+    if alarm == true { return nil }
+    if !enabled { return .paused }
+    if isAcknowledged { return nil }
+    return switch status {
+    case .ok, .attention: nil
+    case nil: .noResults
+    // The API doesn't say whether the watcher is paused. But for an enabled probe with a
+    // critical, warning or unknown status, the server omits `alarm` only if the watcher is
+    // paused or the user has acknowledged the status. Acknowledged probes are handled above.
+    case .critical, .warning, .unknown: .paused
+    }
   }
 
   fileprivate var severity: Int {

@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct ProbeListTests {
   @Test func groupsEveryProbeInTheServersAnswer() throws {
-    let list = ProbeList(try Probe.decodeList(fixtureData()), pinned: [9, 1])
+    let list = ProbeList(try fixtureProbes(), pinned: [9, 1])
     #expect(
       list.alarms.map(\.name) == ["Disk: / on laptop", "Release bot", "Git Lint: work", "Backup"])
     #expect(list.attention.map(\.name) == ["GitHub inbox"])
@@ -23,7 +23,7 @@ import Testing
   }
 
   @Test func anOpenIncidentKeepsAProbeOutOfTheAcknowledgedGroup() {
-    let incidents = [Incident(id: 1)]
+    let incidents = [incident(1)]
     let list = ProbeList([
       probe(1, status: .critical, acknowledged: true, alarm: true, incidents: incidents),
       // The server omits `alarm` because the watcher is paused.

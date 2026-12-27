@@ -35,6 +35,12 @@ import Observation
     self.sleep = sleep
   }
 
+  /// Returns nil if the state isn't current or if the server doesn't have the probe.
+  public func probe(_ id: Int) -> Probe? {
+    guard case .current(let probes, _) = state else { return nil }
+    return probes.first { $0.id == id }
+  }
+
   public func configure(_ result: Result<ServerSettings, SettingsProblem>) {
     lastUpdate = nil
     switch result {

@@ -6,14 +6,19 @@ import SwiftUI
 /// The menu bar item and its popover.
 @MainActor final class StatusItem: NSObject {
   private let store: MonitorStore
+  private let detail: ProbeDetail
   private let preferences: Preferences
   private let openSettings: () -> Void
   private let popover = NSPopover()
   private var item: NSStatusItem?
   private var updates: Task<Void, Never>?
 
-  init(store: MonitorStore, preferences: Preferences, openSettings: @escaping () -> Void) {
+  init(
+    store: MonitorStore, detail: ProbeDetail, preferences: Preferences,
+    openSettings: @escaping () -> Void
+  ) {
     self.store = store
+    self.detail = detail
     self.preferences = preferences
     self.openSettings = openSettings
   }
@@ -56,10 +61,11 @@ import SwiftUI
       popover.performClose(nil)
       return
     }
+    detail.select(nil)
     // A new view starts with the list of ok probes collapsed.
     let content = NSHostingController(
       rootView: PopoverView(
-        store: store, preferences: preferences,
+        store: store, detail: detail, preferences: preferences,
         openSettings: { [weak self] in
           self?.popover.performClose(nil)
           self?.openSettings()

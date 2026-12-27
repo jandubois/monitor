@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ProbeListView: View {
   let list: ProbeList
-  let preferences: Preferences
+  let openProbe: (Probe) -> Void
   @Binding var showsMore: Bool
 
   var body: some View {
@@ -56,10 +56,10 @@ struct ProbeListView: View {
     if showsMore {
       ForEach(list.ok) { okRow($0, isPinned: false) }
       ForEach(list.inactive) { inactive in
+        let probe = inactive.probe
         ProbeRow(
-          symbol: "circle.dotted", color: .gray, text: inactive.probe.name,
-          tag: inactive.reason.label, tooltip: inactive.probe.summary,
-          label: "\(inactive.probe.name), \(inactive.reason.label)")
+          probe: probe, text: probe.name, tag: inactive.reason.label,
+          label: "\(probe.name), \(inactive.reason.label)", open: openProbe)
       }
     }
   }
@@ -67,65 +67,67 @@ struct ProbeListView: View {
   private func alarmRow(_ probe: Probe) -> some View {
     let status = probe.status ?? .unknown
     return ProbeRow(
-      symbol: "circle.fill", color: status.color, text: probe.nameWithWatcher, age: probe.age,
-      tooltip: probe.summary, label: "Alarm, \(status.rawValue): \(probe.nameWithWatcher)")
+      probe: probe, text: probe.nameWithWatcher, age: probe.age,
+      label: "Alarm, \(status.rawValue): \(probe.nameWithWatcher)", open: openProbe)
   }
 
   private func attentionRow(_ probe: Probe) -> some View {
     let text = probe.summary ?? probe.name
-    return ProbeRow(
-      symbol: "diamond.fill", color: ProbeStatus.attention.color, text: text,
-      tooltip: probe.summary, label: "Waiting: \(text)")
+    return ProbeRow(probe: probe, text: text, label: "Waiting: \(text)", open: openProbe)
   }
 
   private func acknowledgedRow(_ probe: Probe) -> some View {
     let status = probe.status ?? .unknown
     return ProbeRow(
-      symbol: "circle", color: status.color, text: probe.nameWithWatcher, tag: "acknowledged",
-      age: probe.age, tooltip: probe.summary,
-      label: "Acknowledged, \(status.rawValue): \(probe.nameWithWatcher)")
+      probe: probe, text: probe.nameWithWatcher, tag: "acknowledged", age: probe.age,
+      label: "Acknowledged, \(status.rawValue): \(probe.nameWithWatcher)", open: openProbe)
   }
 
   private func okRow(_ probe: Probe, isPinned: Bool) -> some View {
     let text = probe.summary.map { "\(probe.name): \($0)" } ?? probe.name
     return ProbeRow(
-      symbol: "checkmark", color: ProbeStatus.ok.color, text: text, tooltip: probe.summary,
-      label: "\(isPinned ? "Pinned, ok" : "OK"): \(text)"
-    )
-    .contextMenu {
-      Button(isPinned ? "Unpin" : "Pin") {
-        preferences.setPinned(!isPinned, probe: probe)
-      }
-    }
+      probe: probe, text: text, label: "\(isPinned ? "Pinned, ok" : "OK"): \(text)",
+      open: openProbe)
   }
 }
 
 private struct ProbeRow: View {
   static let symbolWidth: CGFloat = 14
 
-  let symbol: String
-  let color: Color
+  let probe: Probe
   let text: String
   var tag: String?
   var age: String?
-  let tooltip: String?
   /// Names the row for VoiceOver, without its age.
   let label: String
+  let open: (Probe) -> Void
+  @State private var isHovered = false
 
   var body: some View {
-    HStack(spacing: 8) {
-      Image(systemName: symbol)
-        .foregroundStyle(color)
-        .frame(width: Self.symbolWidth)
-      Text(text).lineLimit(1)
-      Spacer(minLength: 0)
-      if let tag { Text(tag).font(.callout).foregroundStyle(.secondary).fixedSize() }
-      if let age { Text(age).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+    Button {
+      open(probe)
+    } label: {
+      HStack(spacing: 8) {
+        ProbeSymbol(probe: probe).frame(width: Self.symbolWidth)
+        Text(text).lineLimit(1)
+        Spacer(minLength: 0)
+        if let tag { Text(tag).font(.callout).foregroundStyle(.secondary).fixedSize() }
+        if let age { Text(age).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+        Image(systemName: "chevron.right")
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(.tertiary)
+      }
+      .padding(.vertical, 3)
+      .background {
+        if isHovered {
+          RoundedRectangle(cornerRadius: 5).fill(.quaternary).padding(.horizontal, -6)
+        }
+      }
+      .contentShape(.rect)
     }
-    .padding(.vertical, 3)
-    .contentShape(.rect)
-    .help(tooltip ?? "")
-    .accessibilityElement(children: .ignore)
+    .buttonStyle(.plain)
+    .onHover { isHovered = $0 }
+    .help(probe.tooltip)
     .accessibilityLabel(label)
     .accessibilityValue(age.map { "\($0) ago" } ?? "")
   }
@@ -133,16 +135,4 @@ private struct ProbeRow: View {
 
 extension Probe {
   fileprivate var age: String? { lastExecutedAt.map { shortAge(of: $0, now: .now) } }
-}
-
-extension ProbeStatus {
-  fileprivate var color: Color {
-    switch self {
-    case .critical: .red
-    case .warning: .yellow
-    case .attention: .blue
-    case .ok: .green
-    case .unknown: .gray
-    }
-  }
 }

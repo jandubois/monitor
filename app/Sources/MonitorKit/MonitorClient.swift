@@ -26,7 +26,38 @@ public enum MonitorError: Error, Equatable, Sendable {
   }
 }
 
-/// Reads the probes from a monitoring server.
+/// What the user can tell the server to do.
+public enum Command: Hashable, Sendable {
+  case run(probeID: Int)
+  /// The status is the `conditionStatus` that the user saw.
+  case acknowledge(probeID: Int, status: ProbeStatus)
+  case undoAcknowledgement(probeID: Int)
+  case acknowledgeIncident(id: Int)
+
+  fileprivate var method: String {
+    switch self {
+    case .run: "POST"
+    case .acknowledge, .acknowledgeIncident: "PUT"
+    case .undoAcknowledgement: "DELETE"
+    }
+  }
+
+  fileprivate var path: String {
+    switch self {
+    case .run(let id): "api/probe-configs/\(id)/run"
+    case .acknowledge(let id, _), .undoAcknowledgement(let id):
+      "api/probe-configs/\(id)/acknowledge"
+    case .acknowledgeIncident(let id): "api/incidents/\(id)/acknowledge"
+    }
+  }
+
+  fileprivate var body: Data? {
+    guard case .acknowledge(_, let status) = self else { return nil }
+    return Data(#"{"status":"\#(status.rawValue)"}"#.utf8)
+  }
+}
+
+/// Talks to a monitoring server.
 public final class MonitorClient: Sendable {
   private static let timeout: TimeInterval = 10
   private let session: URLSession
@@ -42,9 +73,40 @@ public final class MonitorClient: Sendable {
   }
 
   public func probes(_ settings: ServerSettings) async throws(MonitorError) -> [Probe] {
+    try await read("api/probe-configs", settings)
+  }
+
+  /// Returns the probe's last results, newest first.
+  public func results(
+    probeID: Int, _ settings: ServerSettings
+  ) async throws(MonitorError) -> [ProbeResult] {
+    try await read("api/results/\(probeID)", settings)
+  }
+
+  public func send(_ command: Command, _ settings: ServerSettings) async throws(MonitorError) {
+    _ = try await answer(command.method, command.path, body: command.body, settings)
+  }
+
+  private func read<Answer: Decodable>(
+    _ path: String, _ settings: ServerSettings
+  ) async throws(MonitorError) -> Answer {
+    let data = try await answer("GET", path, settings)
+    do {
+      return try decodeAnswer(data)
+    } catch {
+      throw .unreadableAnswer
+    }
+  }
+
+  private func answer(
+    _ method: String, _ path: String, body: Data? = nil, _ settings: ServerSettings
+  ) async throws(MonitorError) -> Data {
     var request = URLRequest(
-      url: settings.url.appending(path: "api/probe-configs"), timeoutInterval: Self.timeout)
+      url: settings.url.appending(path: path), timeoutInterval: Self.timeout)
+    request.httpMethod = method
+    request.httpBody = body
     request.setValue("Bearer \(settings.token)", forHTTPHeaderField: "Authorization")
+    if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
 
     let data: Data
     let response: URLResponse
@@ -54,15 +116,10 @@ public final class MonitorClient: Sendable {
       throw .cannotConnect(error.localizedDescription)
     }
     switch (response as? HTTPURLResponse)?.statusCode {
-    case 200: break
+    case 200: return data
     case 401, 403: throw .tokenRejected
     case let status?: throw .httpStatus(status)
     case nil: throw .unreadableAnswer
-    }
-    do {
-      return try Probe.decodeList(data)
-    } catch {
-      throw .unreadableAnswer
     }
   }
 }

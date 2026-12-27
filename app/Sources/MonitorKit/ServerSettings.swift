@@ -27,6 +27,11 @@ public struct ServerSettings: Equatable, Sendable {
     if self.token.isEmpty { throw .missingToken }
   }
 
+  /// The host, for messages. `parseURL` rejects a URL without one.
+  var host: String { url.host() ?? "the server" }
+
+  public func dashboardURL(probeID: Int) -> URL { url.appending(path: "probes/\(probeID)") }
+
   public static func parseURL(_ text: String) throws(SettingsProblem) -> URL {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if text.isEmpty { throw .missingURL }

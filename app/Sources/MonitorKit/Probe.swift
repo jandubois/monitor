@@ -13,6 +13,17 @@ public enum ProbeStatus: String, Decodable, Sendable {
 
 public struct Incident: Decodable, Equatable, Sendable {
   public let id: Int
+  public let summary: String
+  public let url: String?
+}
+
+/// A result as `GET /api/results/{config_id}` returns it.
+public struct ProbeResult: Decodable, Equatable, Sendable {
+  public let status: ProbeStatus
+  public let executedAt: Date
+
+  /// The server returns at most this many results.
+  static let limit = 100
 }
 
 /// A probe as `GET /api/probe-configs` returns it. See "User API" in docs/architecture.md.
@@ -21,7 +32,11 @@ public struct Probe: Decodable, Equatable, Identifiable, Sendable {
   public let name: String
   public let watcherName: String?
   public let enabled: Bool
+  public let timeoutSeconds: Int
   public let status: ProbeStatus?
+  /// What `status` would be without the open incidents.
+  public let conditionStatus: ProbeStatus?
+  public let overdue: Bool?
   public let acknowledged: Bool?
   public let alarm: Bool?
   public let incidents: [Incident]?
@@ -29,23 +44,7 @@ public struct Probe: Decodable, Equatable, Identifiable, Sendable {
   public let lastSummary: String?
   public let lastMessage: String?
   public let lastExecutedAt: Date?
-
-  public static func decodeList(_ data: Data) throws -> [Probe] {
-    let decoder = JSONDecoder()
-    decoder.keyDecodingStrategy = .convertFromSnakeCase
-    decoder.dateDecodingStrategy = .custom { decoder in
-      let container = try decoder.singleValueContainer()
-      let text = try container.decode(String.self)
-      // Each format rejects the other's dates.
-      for fractionalSeconds in [false, true] {
-        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: fractionalSeconds)
-        if let date = try? format.parse(text) { return date }
-      }
-      throw DecodingError.dataCorruptedError(
-        in: container, debugDescription: "\(text) isn't an RFC 3339 date")
-    }
-    return try decoder.decode([Probe].self, from: data)
-  }
+  public let nextRunAt: Date?
 
   /// The name followed by " on <watcher>", unless the name already contains the watcher's name.
   public var nameWithWatcher: String {
@@ -60,4 +59,27 @@ public struct Probe: Decodable, Equatable, Identifiable, Sendable {
     if let lastSummary, !lastSummary.isEmpty { return lastSummary }
     return lastMessage?.split(whereSeparator: \.isNewline).first.map(String.init)
   }
+
+  /// The open incidents and the summary, one per line. The incidents come first because they
+  /// can be the reason for an alarm that the summary doesn't explain.
+  public var tooltip: String {
+    ((incidents ?? []).map(\.summary) + [summary].compactMap(\.self)).joined(separator: "\n")
+  }
+}
+
+func decodeAnswer<Answer: Decodable>(_ data: Data) throws -> Answer {
+  let decoder = JSONDecoder()
+  decoder.keyDecodingStrategy = .convertFromSnakeCase
+  decoder.dateDecodingStrategy = .custom { decoder in
+    let container = try decoder.singleValueContainer()
+    let text = try container.decode(String.self)
+    // Each format rejects the other's dates.
+    for fractionalSeconds in [false, true] {
+      let format = Date.ISO8601FormatStyle(includingFractionalSeconds: fractionalSeconds)
+      if let date = try? format.parse(text) { return date }
+    }
+    throw DecodingError.dataCorruptedError(
+      in: container, debugDescription: "\(text) isn't an RFC 3339 date")
+  }
+  return try decoder.decode(Answer.self, from: data)
 }

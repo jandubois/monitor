@@ -12,13 +12,24 @@ final class StubProtocol: URLProtocol {
   }
   nonisolated(unsafe) static var answer = Answer.failure(.unknown)
   nonisolated(unsafe) static var requests: [URLRequest] = []
+  nonisolated(unsafe) static var bodies: [String?] = []
 
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func stopLoading() {}
 
+  /// URLSession turns a request's body into a stream before a `URLProtocol` sees it.
+  private static func read(_ stream: InputStream) -> String {
+    stream.open()
+    defer { stream.close() }
+    var buffer = [UInt8](repeating: 0, count: 1000)
+    let count = stream.read(&buffer, maxLength: buffer.count)
+    return String(decoding: buffer.prefix(max(count, 0)), as: UTF8.self)
+  }
+
   override func startLoading() {
     Self.requests.append(request)
+    Self.bodies.append(request.httpBodyStream.map(Self.read))
     func response(_ status: Int, headers: [String: String] = [:]) -> HTTPURLResponse {
       HTTPURLResponse(
         url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
@@ -52,6 +63,7 @@ final class StubProtocol: URLProtocol {
     client = MonitorClient(configuration: configuration)
     settings = try ServerSettings(url: URL(string: "http://nas.local:8080/")!, token: "secret")
     StubProtocol.requests = []
+    StubProtocol.bodies = []
   }
 
   @Test func sendsTheTokenAndReadsTheProbes() async throws {
@@ -61,6 +73,42 @@ final class StubProtocol: URLProtocol {
     #expect(request.url?.absoluteString == "http://nas.local:8080/api/probe-configs")
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
     #expect(request.timeoutInterval == 10)
+  }
+
+  @Test func readsTheResultsOfAProbe() async throws {
+    StubProtocol.answer = .status(200, try fixtureData("results"))
+    let results = try await client.results(probeID: 1, settings)
+    #expect(results.map(\.status) == [.critical, .ok, .ok])
+    #expect(results.first?.executedAt == Date(timeIntervalSince1970: 1_798_356_268))
+    let request = try #require(StubProtocol.requests.first)
+    #expect(request.httpMethod == "GET")
+    #expect(request.url?.absoluteString == "http://nas.local:8080/api/results/1")
+  }
+
+  @Test(arguments: [
+    (Command.run(probeID: 4), "POST", "probe-configs/4/run", nil),
+    (
+      .acknowledge(probeID: 4, status: .critical), "PUT", "probe-configs/4/acknowledge",
+      #"{"status":"critical"}"#
+    ),
+    (.undoAcknowledgement(probeID: 4), "DELETE", "probe-configs/4/acknowledge", nil),
+    (.acknowledgeIncident(id: 7), "PUT", "incidents/7/acknowledge", nil),
+  ])
+  func sendsCommand(command: Command, method: String, path: String, body: String?) async throws {
+    StubProtocol.answer = .status(200, Data("{}".utf8))
+    try await client.send(command, settings)
+    let request = try #require(StubProtocol.requests.first)
+    #expect(request.httpMethod == method)
+    #expect(request.url?.absoluteString == "http://nas.local:8080/api/\(path)")
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+    #expect(StubProtocol.bodies == [body])
+  }
+
+  @Test func reportsAConflict() async {
+    StubProtocol.answer = .status(409, Data())
+    await #expect(throws: MonitorError.httpStatus(409)) {
+      try await client.send(.acknowledge(probeID: 4, status: .critical), settings)
+    }
   }
 
   @Test(arguments: [

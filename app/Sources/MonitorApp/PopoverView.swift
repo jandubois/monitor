@@ -4,6 +4,7 @@ import SwiftUI
 
 struct PopoverView: View {
   let store: MonitorStore
+  let detail: ProbeDetail
   let preferences: Preferences
   let openSettings: () -> Void
   let openDashboard: (URL) -> Void
@@ -11,11 +12,20 @@ struct PopoverView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      content
-      Divider()
-      footer
+      if let probe = detail.probe, let settings = store.settings {
+        ProbeDetailView(
+          probe: probe, detail: detail, preferences: preferences,
+          openInDashboard: { openDashboard(settings.dashboardURL(probeID: probe.id)) })
+      } else {
+        content
+        Divider()
+        footer
+      }
     }
     .frame(width: 360)
+    // The popover's glass takes on the color of the window behind it, and the status colors
+    // are hard to see on a medium gray.
+    .background(Color(nsColor: .windowBackgroundColor).opacity(0.85))
   }
 
   @ViewBuilder private var content: some View {
@@ -35,12 +45,10 @@ struct PopoverView: View {
       }
     case .current(let probes, _):
       let list = ProbeList(probes, pinned: preferences.pinned)
-      let rows = ProbeListView(list: list, preferences: preferences, showsMore: $showsMore)
-      ViewThatFits(in: .vertical) {
-        rows
-        ScrollView { rows }
+      ScrollsIfTooHigh {
+        ProbeListView(
+          list: list, openProbe: { detail.select($0.id) }, showsMore: $showsMore)
       }
-      .frame(maxHeight: 560)
     }
   }
 
@@ -70,6 +78,19 @@ struct PopoverView: View {
     .menuStyle(.button)
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
+  }
+}
+
+/// Is as high as its content, up to the limit for the popover.
+struct ScrollsIfTooHigh<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    ViewThatFits(in: .vertical) {
+      content
+      ScrollView { content }
+    }
+    .frame(maxHeight: 560)
   }
 }
 

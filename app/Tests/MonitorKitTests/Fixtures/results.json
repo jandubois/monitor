@@ -1,0 +1,41 @@
+[
+  {
+    "data": {},
+    "duration_ms": 40,
+    "executed_at": "2026-12-27T07:24:28Z",
+    "id": 3,
+    "message": "73 GB free < 100 GB minimum",
+    "metrics": {},
+    "probe_config_id": 1,
+    "recorded_at": "2026-12-27T07:56:28Z",
+    "scheduled_at": "2026-12-27T07:24:28Z",
+    "status": "critical",
+    "summary": "73 GB free < 100 GB minimum"
+  },
+  {
+    "data": {},
+    "duration_ms": 40,
+    "executed_at": "2026-12-27T06:24:28Z",
+    "id": 2,
+    "message": "104 GB free",
+    "metrics": {},
+    "probe_config_id": 1,
+    "recorded_at": "2026-12-27T07:56:28Z",
+    "scheduled_at": "2026-12-27T06:24:28Z",
+    "status": "ok",
+    "summary": "104 GB free"
+  },
+  {
+    "data": {},
+    "duration_ms": 40,
+    "executed_at": "2026-12-27T05:24:28Z",
+    "id": 1,
+    "message": "120 GB free",
+    "metrics": {},
+    "probe_config_id": 1,
+    "recorded_at": "2026-12-27T07:56:28Z",
+    "scheduled_at": "2026-12-27T05:24:28Z",
+    "status": "ok",
+    "summary": "120 GB free"
+  }
+]

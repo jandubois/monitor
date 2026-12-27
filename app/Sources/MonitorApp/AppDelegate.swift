@@ -13,7 +13,9 @@ import MonitorKit
     store = MonitorStore(fetch: client.probes)
     settingsWindow = SettingsWindow(store: store, preferences: preferences)
     statusItem = StatusItem(
-      store: store, preferences: preferences, openSettings: settingsWindow.show)
+      store: store,
+      detail: ProbeDetail(store: store, send: client.send, results: client.results),
+      preferences: preferences, openSettings: settingsWindow.show)
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

@@ -23,6 +23,30 @@ public func updateTime(
   return date.formatted(format)
 }
 
+extension Probe {
+  /// The status and the times of the last and the next run, such as "ok · 4m ago, next in 56m".
+  public func stateLine(now: Date) -> String {
+    var state = inactiveReason?.label ?? (status ?? .unknown).rawValue
+    if isAcknowledged { state += ", acknowledged" }
+    var times: [String] = []
+    if let lastExecutedAt { times.append("\(shortAge(of: lastExecutedAt, now: now)) ago") }
+    if overdue == true {
+      times.append("overdue")
+    } else if enabled, let nextRunAt {
+      times.append(nextRunAt > now ? "next in \(shortAge(of: now, now: nextRunAt))" : "due now")
+    }
+    return times.isEmpty ? state : "\(state) · \(times.joined(separator: ", "))"
+  }
+}
+
+extension StatusRun {
+  /// When the probe's status changed to this one, such as "started 32m ago".
+  public func startText(now: Date) -> String {
+    let age = shortAge(of: since, now: now)
+    return isStartKnown ? "started \(age) ago" : "started over \(age) ago"
+  }
+}
+
 extension MonitorStore.State {
   /// The menu bar item in words.
   public func accessibilityLabel(lastUpdate formatTime: (Date) -> String) -> String {

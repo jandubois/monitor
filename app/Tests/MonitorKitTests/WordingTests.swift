@@ -45,4 +45,29 @@ import Testing
     #expect(label(.connecting) == "Monitor: connecting")
     #expect(label(.notConfigured(.missingURL)) == "Monitor: not set up")
   }
+
+  @Test func describesAProbesState() {
+    let last = now - 240
+    let next = now + 3400
+    func line(_ probe: Probe) -> String { probe.stateLine(now: now) }
+    #expect(
+      line(probe(1, status: .critical, alarm: true, lastRun: last, nextRun: next))
+        == "critical · 4m ago, next in 56m")
+    #expect(
+      line(probe(1, status: .warning, acknowledged: true, lastRun: last, nextRun: now - 1))
+        == "warning, acknowledged · 4m ago, due now")
+    #expect(
+      line(probe(1, status: .critical, overdue: true, alarm: true, lastRun: last, nextRun: last))
+        == "critical · 4m ago, overdue")
+    #expect(line(probe(1, enabled: false, lastRun: last, nextRun: next)) == "paused · 4m ago")
+    #expect(line(probe(1, status: nil)) == "no results yet")
+    #expect(line(probe(1, lastRun: last)) == "ok · 4m ago")
+  }
+
+  @Test func describesARunOfResults() {
+    let known = StatusRun(status: .critical, since: now - 1920, isStartKnown: true)
+    #expect(known.startText(now: now) == "started 32m ago")
+    let older = StatusRun(status: .ok, since: now - 300_000, isStartKnown: false)
+    #expect(older.startText(now: now) == "started over 3d ago")
+  }
 }
