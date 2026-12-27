@@ -99,24 +99,12 @@ class ApiClient {
     return this.request(`/watchers/${watcherId}/events`);
   }
 
-  // Watcher Events
-  async getWatcherEventsAll(params?: {
-    watcher_id?: number;
-    type?: string;
-    severity?: string;
-    since?: string;
-    unacknowledged?: boolean;
-    limit?: number;
-  }): Promise<WatcherEvent[]> {
-    const searchParams = new URLSearchParams();
-    if (params?.watcher_id) searchParams.set('watcher_id', String(params.watcher_id));
-    if (params?.type) searchParams.set('type', params.type);
-    if (params?.severity) searchParams.set('severity', params.severity);
-    if (params?.since) searchParams.set('since', params.since);
-    if (params?.unacknowledged) searchParams.set('unacknowledged', 'true');
-    if (params?.limit) searchParams.set('limit', String(params.limit));
-    const query = searchParams.toString();
-    return this.request(`/watcher-events${query ? `?${query}` : ''}`);
+  // Acknowledges the watcher's open events up to the given event ID.
+  async acknowledgeWatcherEvents(watcherId: number, upToId: number): Promise<{ acknowledged: number }> {
+    return this.request(`/watchers/${watcherId}/events/acknowledge`, {
+      method: 'PUT',
+      body: JSON.stringify({ up_to_id: upToId }),
+    });
   }
 
   async acknowledgeWatcherEvent(id: number): Promise<void> {

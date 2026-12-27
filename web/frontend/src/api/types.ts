@@ -11,6 +11,7 @@ export interface Watcher {
   registered_at: string;
   probe_type_count: number;
   config_count: number;
+  open_events: number;
 }
 
 export interface WatcherDetail extends Watcher {

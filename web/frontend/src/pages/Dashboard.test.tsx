@@ -21,8 +21,13 @@ function makeConfig(id: number, name: string, status: string, attentionCount?: n
 }
 
 // Render the dashboard with a stubbed server. The returned array collects the
-// requests that change something. The respond callback supplies their response.
-function renderDashboard(getConfigs: () => object[], respond = () => Response.json({})) {
+// requests that change something. The respond callback supplies their response,
+// and lists holds the server's other lists by URL.
+function renderDashboard(
+  getConfigs: () => object[],
+  respond: () => Response | Promise<Response> = () => Response.json({}),
+  lists: Record<string, object[]> = {},
+) {
   const requests: string[] = [];
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
   vi.stubGlobal('fetch', async (url: string, { method, body }: RequestInit) => {
@@ -30,7 +35,7 @@ function renderDashboard(getConfigs: () => object[], respond = () => Response.js
       requests.push([method, url, body].filter(Boolean).join(' '));
       return respond();
     }
-    return Response.json(url === '/api/probe-configs' ? getConfigs() : []);
+    return Response.json(url === '/api/probe-configs' ? getConfigs() : lists[url] ?? []);
   });
   api.setToken('test-token');
 
@@ -137,5 +142,96 @@ describe('Dashboard', () => {
 
     expect(await screen.findByText('1 warning')).toBeInTheDocument();
     expect(screen.queryByText('1 critical')).not.toBeInTheDocument();
+  });
+
+  describe('watcher events', () => {
+    const makeEvents = (firstId: number, count: number, acknowledged: boolean) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: firstId - i,
+        event_type: acknowledged ? 'registered' : 'token_changed',
+        severity: acknowledged ? 'info' : 'warning',
+        summary: `Event ${firstId - i}`,
+        timestamp: '2024-01-15T12:00:00Z',
+        acknowledged,
+      }));
+    const healthProbe = { probe_type_name: 'watcher-health' };
+    const configs = [
+      { ...makeConfig(6, 'Monitor: old', 'ok'), ...healthProbe, enabled: false },
+      { ...makeConfig(7, 'Monitor: nas', 'ok'), ...healthProbe },
+      { ...makeConfig(8, 'Monitor: mac', 'ok'), ...healthProbe },
+    ];
+    const acknowledgeButtons = () => screen.queryAllByRole('button', { name: /^Acknowledg/ }).map(b => b.textContent);
+
+    // Render the dashboard with one watcher and show its events.
+    async function showEvents(openCount: number, events: object[], respond?: () => Response | Promise<Response>) {
+      const requests = renderDashboard(() => configs, respond, {
+        '/api/watchers': [{ id: 1, name: 'nas', approved: true, healthy: true, open_events: openCount }],
+        '/api/watchers/1/events': events,
+      });
+      await userEvent.click((await screen.findByText('nas')).previousElementSibling!);
+      await screen.findAllByText(/^Event /);
+      return requests;
+    }
+
+    it('shows all open events, and history without buttons up to 10 rows', async () => {
+      await showEvents(2, [...makeEvents(2, 2, false), ...makeEvents(20, 12, true)]);
+
+      expect(screen.getByText('2 warnings to acknowledge')).toBeInTheDocument();
+      expect(screen.getByText('2 warnings')).toBeInTheDocument();
+      expect(screen.getAllByText(/^Event /)).toHaveLength(10);
+      expect(acknowledgeButtons()).toEqual(['Acknowledge All', 'Acknowledge', 'Acknowledge']);
+    });
+
+    it('shows more than 10 rows if more events are open', async () => {
+      await showEvents(12, [...makeEvents(12, 12, false), ...makeEvents(20, 1, true)]);
+
+      expect(screen.getAllByText(/^Event /)).toHaveLength(12);
+    });
+
+    it.each([
+      ['no count', 2, null],
+      ['the count of events that arrived meanwhile', 3, '1 warning to acknowledge'],
+    ])('acknowledges all events with one request, and then shows %s', async (_name, openCount, badge) => {
+      const events = [...makeEvents(2, 2, false), ...makeEvents(20, 1, true)];
+      const requests = await showEvents(openCount, events, () => {
+        // The server doesn't answer any reload, so only this response can change the page.
+        vi.stubGlobal('fetch', async (url: string, { method }: RequestInit) => {
+          if (!method) return new Promise(() => {});
+          requests.push(`${method} ${url}`);
+          return Response.json({});
+        });
+        return Response.json({ acknowledged: 2 });
+      });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Acknowledge All' }));
+
+      await waitFor(() => expect(screen.queryByText(/to acknowledge$/)?.textContent ?? null).toBe(badge));
+      expect(acknowledgeButtons()).toEqual([]);
+      expect(screen.getByText('Event 20')).toBeInTheDocument();
+      await new Promise(resolve => setTimeout(resolve, 50)); // Time for requests that shouldn't come
+      expect(requests).toEqual([
+        'PUT /api/watchers/1/events/acknowledge {"up_to_id":20}',
+        'POST /api/probe-configs/7/run',
+      ]);
+    });
+
+    it('shows the error of a failed acknowledgement until the next attempt', async () => {
+      let answer: (response: Response) => void = () => {};
+      const requests = await showEvents(2, makeEvents(2, 2, false), () => new Promise(resolve => { answer = resolve; }));
+
+      await userEvent.click(screen.getAllByRole('button', { name: 'Acknowledge' })[1]);
+      expect(acknowledgeButtons()).toEqual(['Acknowledge All', 'Acknowledge', 'Acknowledging…']);
+      for (const button of screen.getAllByRole('button', { name: /^Acknowledg/ })) {
+        expect(button).toBeDisabled();
+      }
+
+      answer(new Response('', { status: 500 }));
+      expect(await screen.findByText('Failed to acknowledge: API error: 500')).toBeInTheDocument();
+      expect(screen.getByText('2 warnings to acknowledge')).toBeInTheDocument();
+
+      await userEvent.click(screen.getAllByRole('button', { name: 'Acknowledge' })[1]);
+      expect(screen.queryByText('Failed to acknowledge: API error: 500')).not.toBeInTheDocument();
+      expect(requests).toEqual(Array(2).fill('PUT /api/watcher-events/1/acknowledge'));
+    });
   });
 });

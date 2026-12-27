@@ -213,7 +213,8 @@ func (s *Server) handleListWatchers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.DB().QueryContext(ctx, `
 		SELECT w.id, w.name, w.last_seen_at, w.version, w.registered_at, w.paused, w.approved,
 		       (SELECT COUNT(*) FROM watcher_probe_types WHERE watcher_id = w.id) as probe_type_count,
-		       (SELECT COUNT(*) FROM probe_configs WHERE watcher_id = w.id) as config_count
+		       (SELECT COUNT(*) FROM probe_configs WHERE watcher_id = w.id) as config_count,
+		       (SELECT COUNT(*) FROM watcher_events WHERE watcher_id = w.id AND acknowledged = 0) as open_events
 		FROM watchers w
 		ORDER BY (CASE WHEN w.name = 'meta-watcher' THEN 0 ELSE 1 END), w.name
 	`)
@@ -231,9 +232,9 @@ func (s *Server) handleListWatchers(w http.ResponseWriter, r *http.Request) {
 		var version *string
 		var registeredAt db.NullTime
 		var paused, approved int
-		var probeTypeCount, configCount int
+		var probeTypeCount, configCount, openEvents int
 
-		if err := rows.Scan(&id, &name, &lastSeen, &version, &registeredAt, &paused, &approved, &probeTypeCount, &configCount); err != nil {
+		if err := rows.Scan(&id, &name, &lastSeen, &version, &registeredAt, &paused, &approved, &probeTypeCount, &configCount, &openEvents); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -248,6 +249,7 @@ func (s *Server) handleListWatchers(w http.ResponseWriter, r *http.Request) {
 			"approved":         approved != 0,
 			"probe_type_count": probeTypeCount,
 			"config_count":     configCount,
+			"open_events":      openEvents,
 		}
 		if registeredAt.Valid {
 			watcher["registered_at"] = registeredAt.Time
@@ -1492,13 +1494,7 @@ func (s *Server) handleTestNotificationChannel(w http.ResponseWriter, r *http.Re
 func (s *Server) handleListWatcherEvents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	query := `
-		SELECT we.id, we.watcher_id, w.name, we.timestamp, we.event_type,
-		       we.severity, we.summary, we.details, we.acknowledged, we.acknowledged_at
-		FROM watcher_events we
-		JOIN watchers w ON w.id = we.watcher_id
-		WHERE 1=1
-	`
+	query := " WHERE 1=1"
 	args := []any{}
 
 	// Filter by watcher_id
@@ -1521,7 +1517,7 @@ func (s *Server) handleListWatcherEvents(w http.ResponseWriter, r *http.Request)
 
 	// Filter by timestamp (since)
 	if since := r.URL.Query().Get("since"); since != "" {
-		query += " AND we.timestamp > ?"
+		query += " AND we.timestamp > datetime(?)"
 		args = append(args, since)
 	}
 
@@ -1530,7 +1526,7 @@ func (s *Server) handleListWatcherEvents(w http.ResponseWriter, r *http.Request)
 		query += " AND we.acknowledged = 0"
 	}
 
-	query += " ORDER BY we.timestamp DESC"
+	query += " ORDER BY we.timestamp DESC, we.id DESC"
 
 	// Limit
 	limit := r.URL.Query().Get("limit")
@@ -1540,106 +1536,19 @@ func (s *Server) handleListWatcherEvents(w http.ResponseWriter, r *http.Request)
 	query += " LIMIT ?"
 	args = append(args, limit)
 
-	rows, err := s.db.DB().QueryContext(ctx, query, args...)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer rows.Close()
-
-	events := []map[string]any{}
-	for rows.Next() {
-		var id, watcherID int
-		var watcherName, timestamp, eventType, severity, summary string
-		var details db.JSONMap
-		var acknowledged int
-		var acknowledgedAt *string
-
-		if err := rows.Scan(&id, &watcherID, &watcherName, &timestamp, &eventType,
-			&severity, &summary, &details, &acknowledged, &acknowledgedAt); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		event := map[string]any{
-			"id":           id,
-			"watcher_id":   watcherID,
-			"watcher_name": watcherName,
-			"timestamp":    timestamp,
-			"event_type":   eventType,
-			"severity":     severity,
-			"summary":      summary,
-			"acknowledged": acknowledged != 0,
-		}
-		if details != nil {
-			event["details"] = details
-		}
-		if acknowledgedAt != nil {
-			event["acknowledged_at"] = *acknowledgedAt
-		}
-
-		events = append(events, event)
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(events)
+	s.writeWatcherEvents(ctx, w, query, args...)
 }
 
 func (s *Server) handleGetWatcherEvents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	watcherID, _ := strconv.Atoi(r.PathValue("id"))
 
-	rows, err := s.db.DB().QueryContext(ctx, `
-		SELECT we.id, we.watcher_id, w.name, we.timestamp, we.event_type,
-		       we.severity, we.summary, we.details, we.acknowledged, we.acknowledged_at
-		FROM watcher_events we
-		JOIN watchers w ON w.id = we.watcher_id
+	// Open events come first, so that the limit doesn't hide them behind newer history.
+	s.writeWatcherEvents(ctx, w, `
 		WHERE we.watcher_id = ?
-		ORDER BY we.timestamp DESC
+		ORDER BY we.acknowledged, we.timestamp DESC, we.id DESC
 		LIMIT 100
 	`, watcherID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer rows.Close()
-
-	events := []map[string]any{}
-	for rows.Next() {
-		var id, wID int
-		var watcherName, timestamp, eventType, severity, summary string
-		var details db.JSONMap
-		var acknowledged int
-		var acknowledgedAt *string
-
-		if err := rows.Scan(&id, &wID, &watcherName, &timestamp, &eventType,
-			&severity, &summary, &details, &acknowledged, &acknowledgedAt); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		event := map[string]any{
-			"id":           id,
-			"watcher_id":   wID,
-			"watcher_name": watcherName,
-			"timestamp":    timestamp,
-			"event_type":   eventType,
-			"severity":     severity,
-			"summary":      summary,
-			"acknowledged": acknowledged != 0,
-		}
-		if details != nil {
-			event["details"] = details
-		}
-		if acknowledgedAt != nil {
-			event["acknowledged_at"] = *acknowledgedAt
-		}
-
-		events = append(events, event)
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(events)
 }
 
 func (s *Server) handleAcknowledgeWatcherEvent(w http.ResponseWriter, r *http.Request) {
@@ -1664,4 +1573,38 @@ func (s *Server) handleAcknowledgeWatcherEvent(w http.ResponseWriter, r *http.Re
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"acknowledged": true})
+}
+
+// handleAcknowledgeWatcherEvents acknowledges a watcher's open events up to the
+// given ID, so that an event that the user hasn't seen yet stays open.
+func (s *Server) handleAcknowledgeWatcherEvents(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	watcherID, _ := strconv.Atoi(r.PathValue("id"))
+
+	var req struct {
+		UpToID int `json:"up_to_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.UpToID <= 0 {
+		http.Error(w, "up_to_id must be a positive event ID", http.StatusBadRequest)
+		return
+	}
+
+	now := time.Now().UTC().Format(db.SQLiteTimeFormat)
+
+	result, err := s.db.DB().ExecContext(ctx, `
+		UPDATE watcher_events SET acknowledged = 1, acknowledged_at = ?
+		WHERE watcher_id = ? AND id <= ? AND acknowledged = 0
+	`, now, watcherID, req.UpToID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	acknowledged, _ := result.RowsAffected()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]int64{"acknowledged": acknowledged})
 }

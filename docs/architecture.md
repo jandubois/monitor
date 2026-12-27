@@ -273,6 +273,11 @@ GET    /api/watchers                  # * List watchers
 GET    /api/watchers/{id}             # * Get watcher
 DELETE /api/watchers/{id}             # Delete watcher
 PUT    /api/watchers/{id}/paused      # Pause/unpause (also approves)
+GET    /api/watchers/{id}/events      # List up to 100 of the watcher's events, open ones first, then the latest
+PUT    /api/watchers/{id}/events/acknowledge # Acknowledge the watcher's open events up to an ID
+
+GET    /api/watcher-events            # List events (?watcher_id=, ?type=, ?severity=, ?since=, ?unacknowledged=true, ?limit=)
+PUT    /api/watcher-events/{id}/acknowledge # Acknowledge an event
 
 GET    /api/probe-types               # List all probe types
 GET    /api/probe-types?watcher={id}  # List types for watcher
@@ -300,6 +305,8 @@ PUT    /api/notification-channels/{id}
 DELETE /api/notification-channels/{id}
 POST   /api/notification-channels/{id}/test
 ```
+
+Only watcher events with severity `warning` are open until the user acknowledges them, and `open_events` in `GET /api/watchers` counts them. To acknowledge all of a watcher's open events, send the highest event ID that you have seen, such as `{"up_to_id": 42}`, so that an event that arrived later stays open.
 
 To acknowledge an alarm, send the probe's `condition_status`, such as `{"status": "critical"}`. The server accepts `critical`, `warning`, and `unknown`, and returns 409 if `condition_status` has changed since. The acknowledgement ends when a result has a different status. If the status came from the probe being overdue (rule 3 below), it ends with the next result, or when the user requests a run or enables the probe and the watcher doesn't accept the request. A `DELETE` request ends the acknowledgement right away, and succeeds even if there isn't one. The acknowledgement of an incident can't be undone.
 

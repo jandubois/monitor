@@ -1,0 +1,1 @@
+-- The up migration doesn't record which events it acknowledged, so they stay acknowledged.

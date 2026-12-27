@@ -104,6 +104,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("DELETE /api/watchers/{id}", s.requireAuth(http.HandlerFunc(s.handleDeleteWatcher)))
 	mux.Handle("PUT /api/watchers/{id}/paused", s.requireAuth(http.HandlerFunc(s.handleSetWatcherPaused)))
 	mux.Handle("GET /api/watchers/{id}/events", s.requireAuth(http.HandlerFunc(s.handleGetWatcherEvents)))
+	mux.Handle("PUT /api/watchers/{id}/events/acknowledge", s.requireAuth(http.HandlerFunc(s.handleAcknowledgeWatcherEvents)))
 
 	// Watcher events API
 	mux.Handle("GET /api/watcher-events", s.requireAuth(http.HandlerFunc(s.handleListWatcherEvents)))

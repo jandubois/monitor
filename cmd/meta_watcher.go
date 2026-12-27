@@ -69,20 +69,13 @@ type watcherInfo struct {
 	Version        string    `json:"version"`
 	LastSeenAt     time.Time `json:"last_seen_at"`
 	ProbeTypeCount int       `json:"probe_type_count"`
+	OpenEvents     int       `json:"open_events"`
 	Approved       bool      `json:"approved"`
 	Paused         bool      `json:"paused"`
 }
 
 type watcherEvent struct {
-	ID           int            `json:"id"`
-	WatcherID    int            `json:"watcher_id"`
-	WatcherName  string         `json:"watcher_name"`
-	Timestamp    string         `json:"timestamp"`
-	EventType    string         `json:"event_type"`
-	Severity     string         `json:"severity"`
-	Summary      string         `json:"summary"`
-	Details      map[string]any `json:"details"`
-	Acknowledged bool           `json:"acknowledged"`
+	Summary string `json:"summary"`
 }
 
 type probeConfig struct {
@@ -364,18 +357,6 @@ func (mw *metaWatcher) check(ctx context.Context) error {
 		return fmt.Errorf("fetch watchers: %w", err)
 	}
 
-	// Fetch unacknowledged events
-	events, err := mw.fetchEvents(ctx)
-	if err != nil {
-		return fmt.Errorf("fetch events: %w", err)
-	}
-
-	// Group events by watcher
-	eventsByWatcher := make(map[int][]watcherEvent)
-	for _, e := range events {
-		eventsByWatcher[e.WatcherID] = append(eventsByWatcher[e.WatcherID], e)
-	}
-
 	// Track current watcher IDs
 	currentIDs := make(map[int]bool)
 
@@ -393,8 +374,7 @@ func (mw *metaWatcher) check(ctx context.Context) error {
 			continue
 		}
 
-		watcherEvents := eventsByWatcher[w.ID]
-		status, summary, message := mw.evaluateWatcher(w, watcherEvents)
+		status, summary, message := mw.evaluateWatcher(ctx, w)
 
 		// Log the check result
 		var logLevel slog.Level
@@ -410,12 +390,12 @@ func (mw *metaWatcher) check(ctx context.Context) error {
 			"watcher", w.Name,
 			"status", status,
 			"summary", summary,
-			"events", len(watcherEvents))
+			"events", w.OpenEvents)
 
 		// Push probe result
 		metrics := map[string]any{
 			"last_seen_seconds_ago": time.Since(w.LastSeenAt).Seconds(),
-			"unacknowledged_events": len(watcherEvents),
+			"unacknowledged_events": w.OpenEvents,
 		}
 		data := map[string]any{
 			"watcher_name":     w.Name,
@@ -443,7 +423,7 @@ func (mw *metaWatcher) check(ctx context.Context) error {
 	return nil
 }
 
-func (mw *metaWatcher) evaluateWatcher(w watcherInfo, events []watcherEvent) (status, summary, message string) {
+func (mw *metaWatcher) evaluateWatcher(ctx context.Context, w watcherInfo) (status, summary, message string) {
 	// Check for critical conditions
 	if !w.Approved {
 		return "warning", "Watcher pending approval", fmt.Sprintf("Watcher '%s' is registered but not yet approved.", w.Name)
@@ -460,16 +440,16 @@ func (mw *metaWatcher) evaluateWatcher(w watcherInfo, events []watcherEvent) (st
 			fmt.Sprintf("Watcher '%s' last seen %s ago (threshold: %s)", w.Name, lastSeenAgo.Round(time.Second), mw.threshold)
 	}
 
-	// Check for warning events
-	var warnings []string
-	for _, e := range events {
-		if e.Severity == "warning" && !e.Acknowledged {
-			warnings = append(warnings, e.Summary)
+	// Check for warning events. Only warnings stay open until the user acknowledges them.
+	if w.OpenEvents > 0 {
+		message := fmt.Sprintf("Watcher '%s' has warning events", w.Name)
+		event, err := mw.fetchNewestOpenEvent(ctx, w.ID)
+		if err != nil {
+			slog.Warn("failed to fetch the newest open event", "watcher", w.Name, "error", err)
+		} else if event != nil {
+			message += ":\n- " + event.Summary
 		}
-	}
-	if len(warnings) > 0 {
-		return "warning", fmt.Sprintf("%d warning event(s)", len(warnings)),
-			fmt.Sprintf("Watcher '%s' has warning events:\n- %s", w.Name, warnings[0])
+		return "warning", fmt.Sprintf("%d warning event(s)", w.OpenEvents), message
 	}
 
 	// All good
@@ -539,12 +519,17 @@ func (mw *metaWatcher) fetchWatchers(ctx context.Context) ([]watcherInfo, error)
 	return watchers, nil
 }
 
-func (mw *metaWatcher) fetchEvents(ctx context.Context) ([]watcherEvent, error) {
+// fetchNewestOpenEvent returns nil if the watcher doesn't have open events. The user
+// can acknowledge them after the meta-watcher fetched their number.
+func (mw *metaWatcher) fetchNewestOpenEvent(ctx context.Context, watcherID int) (*watcherEvent, error) {
 	var events []watcherEvent
-	if err := mw.getJSON(ctx, "/api/watcher-events?unacknowledged=true", &events); err != nil {
+	if err := mw.getJSON(ctx, fmt.Sprintf("/api/watcher-events?unacknowledged=true&watcher_id=%d&limit=1", watcherID), &events); err != nil {
 		return nil, err
 	}
-	return events, nil
+	if len(events) == 0 {
+		return nil, nil
+	}
+	return &events[0], nil
 }
 
 func (mw *metaWatcher) fetchProbeTypes(ctx context.Context, watcherID int) ([]probeType, error) {

@@ -793,26 +793,28 @@ func TestWatcherEventProbeVersionDowngrade(t *testing.T) {
 func TestWatcherEventAcknowledge(t *testing.T) {
 	server := testServer(t)
 
-	// Register a watcher to create a 'registered' event
-	registerBody := `{
-		"name": "ack-watcher",
-		"version": "1.0.0",
-		"token": "ack-token",
-		"probe_types": []
-	}`
-	req := httptest.NewRequest("POST", "/api/push/register", strings.NewReader(registerBody))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+	// Register a watcher with two different tokens to create a 'token_changed' event
+	for _, token := range []string{"ack-token", "new-ack-token"} {
+		registerBody := fmt.Sprintf(`{
+			"name": "ack-watcher",
+			"version": "1.0.0",
+			"token": %q,
+			"probe_types": []
+		}`, token)
+		req := httptest.NewRequest("POST", "/api/push/register", strings.NewReader(registerBody))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
 
-	server.handlePushRegister(w, req)
+		server.handlePushRegister(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("registration failed: %d: %s", w.Code, w.Body.String())
+		if w.Code != http.StatusOK {
+			t.Fatalf("registration failed: %d: %s", w.Code, w.Body.String())
+		}
 	}
 
 	// Get the event
-	req = httptest.NewRequest("GET", "/api/watcher-events?type=registered", nil)
-	w = httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/watcher-events?type=token_changed", nil)
+	w := httptest.NewRecorder()
 
 	server.handleListWatcherEvents(w, req)
 
@@ -848,7 +850,7 @@ func TestWatcherEventAcknowledge(t *testing.T) {
 	}
 
 	// Verify unacknowledged filter excludes it
-	req = httptest.NewRequest("GET", "/api/watcher-events?unacknowledged=true&type=registered", nil)
+	req = httptest.NewRequest("GET", "/api/watcher-events?unacknowledged=true&type=token_changed", nil)
 	w = httptest.NewRecorder()
 
 	server.handleListWatcherEvents(w, req)

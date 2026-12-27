@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/jandubois/monitor/internal/db"
@@ -29,19 +30,20 @@ const (
 
 // WatcherEvent represents an event in the watcher_events table.
 type WatcherEvent struct {
-	ID             int            `json:"id"`
-	WatcherID      int            `json:"watcher_id"`
-	WatcherName    string         `json:"watcher_name,omitempty"`
-	Timestamp      string         `json:"timestamp"`
-	EventType      string         `json:"event_type"`
-	Severity       string         `json:"severity"`
-	Summary        string         `json:"summary"`
-	Details        map[string]any `json:"details,omitempty"`
-	Acknowledged   bool           `json:"acknowledged"`
-	AcknowledgedAt *string        `json:"acknowledged_at,omitempty"`
+	ID             int        `json:"id"`
+	WatcherID      int        `json:"watcher_id"`
+	WatcherName    string     `json:"watcher_name,omitempty"`
+	Timestamp      time.Time  `json:"timestamp"`
+	EventType      string     `json:"event_type"`
+	Severity       string     `json:"severity"`
+	Summary        string     `json:"summary"`
+	Details        db.JSONMap `json:"details,omitempty"`
+	Acknowledged   bool       `json:"acknowledged"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
 }
 
-// insertWatcherEvent inserts a new watcher event into the database.
+// insertWatcherEvent inserts a new watcher event into the database. Only warnings
+// wait for the user's acknowledgement. Other events are history.
 func (s *Server) insertWatcherEvent(ctx context.Context, watcherID int, eventType, severity, summary string, details map[string]any) error {
 	now := time.Now().UTC().Format(db.SQLiteTimeFormat)
 
@@ -53,9 +55,9 @@ func (s *Server) insertWatcherEvent(ctx context.Context, watcherID int, eventTyp
 	}
 
 	_, err := s.db.DB().ExecContext(ctx, `
-		INSERT INTO watcher_events (watcher_id, timestamp, event_type, severity, summary, details)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, watcherID, now, eventType, severity, summary, detailsJSON)
+		INSERT INTO watcher_events (watcher_id, timestamp, event_type, severity, summary, details, acknowledged)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`, watcherID, now, eventType, severity, summary, detailsJSON, severity != SeverityWarning)
 
 	if err != nil {
 		slog.Error("failed to insert watcher event", "event_type", eventType, "watcher_id", watcherID, "error", err)
@@ -66,7 +68,45 @@ func (s *Server) insertWatcherEvent(ctx context.Context, watcherID int, eventTyp
 	return nil
 }
 
-// hasRecentConnectionLostEvent checks if there's an unacknowledged connection_lost event
+// writeWatcherEvents sends the events selected by the given SQL clauses. In them,
+// "we" is the watcher_events table and "w" is the watchers table.
+func (s *Server) writeWatcherEvents(ctx context.Context, w http.ResponseWriter, clauses string, args ...any) {
+	rows, err := s.db.DB().QueryContext(ctx, `
+		SELECT we.id, we.watcher_id, w.name, we.timestamp, we.event_type,
+		       we.severity, we.summary, we.details, we.acknowledged, we.acknowledged_at
+		FROM watcher_events we
+		JOIN watchers w ON w.id = we.watcher_id
+	`+clauses, args...)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	events := []WatcherEvent{}
+	for rows.Next() {
+		var event WatcherEvent
+		var timestamp, acknowledgedAt db.NullTime
+
+		if err := rows.Scan(&event.ID, &event.WatcherID, &event.WatcherName, &timestamp, &event.EventType,
+			&event.Severity, &event.Summary, &event.Details, &event.Acknowledged, &acknowledgedAt); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		event.Timestamp = timestamp.Time
+		if acknowledgedAt.Valid {
+			event.AcknowledgedAt = &acknowledgedAt.Time
+		}
+
+		events = append(events, event)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(events)
+}
+
+// hasRecentConnectionLostEvent checks if there's a connection_lost event
 // for this watcher without a subsequent connection_restored event.
 func (s *Server) hasRecentConnectionLostEvent(ctx context.Context, watcherID int) bool {
 	var count int

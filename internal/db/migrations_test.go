@@ -73,3 +73,35 @@ func TestMigrationsRollBackAndReapply(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrationAcknowledgesHistory(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "monitor.db")
+	if err := RunMigrations(dbPath); err != nil {
+		t.Fatal(err)
+	}
+	database, err := Connect(context.Background(), dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+
+	migrations, _, err := readMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.DB().Exec(`
+		INSERT INTO watchers (id, name) VALUES (1, 'w');
+		INSERT INTO watcher_events (watcher_id, event_type, severity, summary) VALUES
+			(1, 'registered', 'info', 's'), (1, 'connection_lost', 'error', 's'), (1, 'token_changed', 'warning', 's');
+	` + migrations[9].up); err != nil {
+		t.Fatal(err)
+	}
+
+	var open string
+	if err := database.DB().QueryRow(`SELECT GROUP_CONCAT(severity) FROM watcher_events WHERE acknowledged = 0`).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if open != "warning" {
+		t.Errorf("open events: got %s, want only the warning", open)
+	}
+}

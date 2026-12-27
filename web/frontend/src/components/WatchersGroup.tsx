@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { WatcherEvent } from '../api/types';
+import type { Watcher, WatcherEvent } from '../api/types';
 
 export function WatchersGroup() {
   const queryClient = useQueryClient();
@@ -13,35 +13,30 @@ export function WatchersGroup() {
     refetchInterval: 30000,
   });
 
-  const { data: unacknowledgedEvents } = useQuery({
-    queryKey: ['watcherEvents', 'unacknowledged'],
-    queryFn: () => api.getWatcherEventsAll({ unacknowledged: true }),
-    refetchInterval: 30000,
-  });
-
-  // Group events by watcher for badge counts
-  const eventCountByWatcher = unacknowledgedEvents?.reduce((acc, e) => {
-    acc[e.watcher_id] = (acc[e.watcher_id] || 0) + 1;
-    return acc;
-  }, {} as Record<number, number>) || {};
-
   // Calculate if there are actions required
   const pendingApprovals = watchers?.filter(w => !w.approved).length || 0;
-  const totalUnacknowledged = unacknowledgedEvents?.length || 0;
+  const totalUnacknowledged = watchers?.reduce((sum, w) => sum + w.open_events, 0) || 0;
   const hasActionsRequired = pendingApprovals > 0 || totalUnacknowledged > 0;
 
   // Track user's explicit collapse preference; null means "use default behavior"
   const [userCollapsed, setUserCollapsed] = useState<boolean | null>(null);
 
-  // Effective collapsed state: user preference wins, otherwise expand if actions required
-  const isCollapsed = userCollapsed ?? !hasActionsRequired;
+  // Effective collapsed state: user preference wins, otherwise expand if actions
+  // required, or while the user looks at a watcher's events
+  const isCollapsed = userCollapsed ?? !(hasActionsRequired || expandedWatcher !== null);
 
   // Fetch events for expanded watcher
   const { data: watcherEvents } = useQuery({
     queryKey: ['watcherEvents', expandedWatcher],
     queryFn: () => expandedWatcher ? api.getWatcherEvents(expandedWatcher) : Promise.resolve([]),
     enabled: !!expandedWatcher,
+    refetchInterval: 30000,
   });
+
+  // Show all open events, and fill up to 10 rows with history
+  const openEvents = watcherEvents?.filter(e => !e.acknowledged) || [];
+  const history = watcherEvents?.filter(e => e.acknowledged) || [];
+  const shownEvents = [...openEvents, ...history].slice(0, Math.max(10, openEvents.length));
 
   // Fetch probe configs to find watcher-health probes
   const { data: probeConfigs } = useQuery({
@@ -49,17 +44,18 @@ export function WatchersGroup() {
     queryFn: () => api.getProbeConfigs(),
   });
 
-  // Trigger all watcher-health probes to refresh status immediately
-  const triggerWatcherHealthProbes = async () => {
-    const healthProbes = probeConfigs?.filter(c => c.probe_type_name === 'watcher-health') || [];
-    for (const probe of healthProbes) {
+  // Refresh the status of all watchers immediately. The meta-watcher checks all
+  // of them when any of its watcher-health probes is triggered.
+  const triggerWatcherHealthCheck = async () => {
+    const healthProbe = probeConfigs?.find(c => c.probe_type_name === 'watcher-health' && c.enabled);
+    if (healthProbe) {
       try {
-        await api.triggerProbe(probe.id);
+        await api.triggerProbe(healthProbe.id);
       } catch {
         // Ignore errors - probes will run on schedule anyway
       }
     }
-    // Refresh queries after probes complete
+    // Give the check time to complete, then refresh queries
     setTimeout(() => {
       queryClient.invalidateQueries({ queryKey: ['probeConfigs'] });
       queryClient.invalidateQueries({ queryKey: ['watchers'] });
@@ -73,7 +69,7 @@ export function WatchersGroup() {
       queryClient.invalidateQueries({ queryKey: ['probeConfigs'] });
       queryClient.invalidateQueries({ queryKey: ['watchers'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
-      triggerWatcherHealthProbes();
+      triggerWatcherHealthCheck();
     },
   });
 
@@ -83,7 +79,7 @@ export function WatchersGroup() {
       queryClient.invalidateQueries({ queryKey: ['watchers'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
       queryClient.invalidateQueries({ queryKey: ['watcherEvents'] });
-      triggerWatcherHealthProbes();
+      triggerWatcherHealthCheck();
     },
   });
 
@@ -96,12 +92,27 @@ export function WatchersGroup() {
     },
   });
 
-  const acknowledgeEventMutation = useMutation({
-    mutationFn: (id: number) => api.acknowledgeWatcherEvent(id),
-    onSuccess: () => {
+  // Acknowledge one event. If all is set, also acknowledge the watcher's older events.
+  // Returns the number of acknowledged events.
+  const acknowledgeMutation = useMutation({
+    mutationFn: async ({ watcherId, eventId, all }: { watcherId: number; eventId: number; all: boolean }) => {
+      if (all) {
+        return (await api.acknowledgeWatcherEvents(watcherId, eventId)).acknowledged;
+      }
+      await api.acknowledgeWatcherEvent(eventId);
+      return 1;
+    },
+    onSuccess: (count, { watcherId, eventId, all }) => {
+      // Subtract the count, so that an event that arrived meanwhile stays counted
+      queryClient.setQueryData<Watcher[]>(['watchers'], old => old?.map(w =>
+        w.id === watcherId ? { ...w, open_events: Math.max(0, w.open_events - count) } : w
+      ));
+      queryClient.setQueryData<WatcherEvent[]>(['watcherEvents', watcherId], old => old?.map(e =>
+        e.id === eventId || (all && e.id < eventId) ? { ...e, acknowledged: true } : e
+      ));
+      queryClient.invalidateQueries({ queryKey: ['watchers'] });
       queryClient.invalidateQueries({ queryKey: ['watcherEvents'] });
-      // Trigger watcher-health probes to update status after acknowledging events
-      triggerWatcherHealthProbes();
+      triggerWatcherHealthCheck();
     },
   });
 
@@ -132,7 +143,7 @@ export function WatchersGroup() {
           )}
           {totalUnacknowledged > 0 && (
             <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 font-medium">
-              {totalUnacknowledged} event{totalUnacknowledged > 1 ? 's' : ''} to acknowledge
+              {totalUnacknowledged} warning{totalUnacknowledged > 1 ? 's' : ''} to acknowledge
             </span>
           )}
           {(() => {
@@ -188,9 +199,9 @@ export function WatchersGroup() {
                       paused
                     </span>
                   )}
-                  {eventCountByWatcher[w.id] > 0 && (
+                  {w.open_events > 0 && (
                     <span className="text-xs px-2 py-0.5 rounded bg-red-100 text-red-700 font-medium">
-                      {eventCountByWatcher[w.id]} event{eventCountByWatcher[w.id] > 1 ? 's' : ''}
+                      {w.open_events} warning{w.open_events > 1 ? 's' : ''}
                     </span>
                   )}
                   <span className="text-sm text-gray-500">
@@ -232,33 +243,34 @@ export function WatchersGroup() {
                 <div className="border-t border-gray-200 bg-gray-50 px-4 py-3 ml-6">
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="text-sm font-medium text-gray-700">Recent Events</h4>
-                    {watcherEvents?.some(e => !e.acknowledged) && (
+                    {w.open_events > 1 && !!watcherEvents?.length && (
                       <button
-                        onClick={() => {
-                          const unacked = watcherEvents?.filter(e => !e.acknowledged) || [];
-                          unacked.forEach(e => acknowledgeEventMutation.mutate(e.id));
-                        }}
-                        className="text-xs text-blue-600 hover:text-blue-800"
+                        onClick={() => acknowledgeMutation.mutate({
+                          watcherId: w.id,
+                          eventId: Math.max(...watcherEvents.map(e => e.id)),
+                          all: true,
+                        })}
+                        disabled={acknowledgeMutation.isPending}
+                        className="text-xs text-blue-600 hover:text-blue-800 disabled:opacity-50"
                       >
-                        Acknowledge All
+                        {acknowledgeMutation.isPending && acknowledgeMutation.variables.all ? 'Acknowledging…' : 'Acknowledge All'}
                       </button>
                     )}
                   </div>
+                  {acknowledgeMutation.isError && acknowledgeMutation.variables.watcherId === w.id && (
+                    <p className="text-sm text-red-600 mb-2">Failed to acknowledge: {acknowledgeMutation.error.message}</p>
+                  )}
                   {watcherEvents?.length === 0 ? (
                     <p className="text-sm text-gray-500">No events recorded</p>
                   ) : (
                     <div className="space-y-2">
-                      {watcherEvents?.slice(0, 10).map((event: WatcherEvent) => (
+                      {shownEvents.map((event) => (
                         <div
                           key={event.id}
                           className={`text-sm p-2 rounded border ${
                             event.acknowledged
                               ? 'bg-white border-gray-200'
-                              : event.severity === 'error'
-                                ? 'bg-red-50 border-red-200'
-                                : event.severity === 'warning'
-                                  ? 'bg-yellow-50 border-yellow-200'
-                                  : 'bg-blue-50 border-blue-200'
+                              : 'bg-yellow-50 border-yellow-200'
                           }`}
                         >
                           <div className="flex items-center justify-between">
@@ -280,10 +292,13 @@ export function WatchersGroup() {
                               </span>
                               {!event.acknowledged && (
                                 <button
-                                  onClick={() => acknowledgeEventMutation.mutate(event.id)}
-                                  className="text-xs text-blue-600 hover:text-blue-800"
+                                  onClick={() => acknowledgeMutation.mutate({ watcherId: w.id, eventId: event.id, all: false })}
+                                  disabled={acknowledgeMutation.isPending}
+                                  className="text-xs text-blue-600 hover:text-blue-800 disabled:opacity-50"
                                 >
-                                  Acknowledge
+                                  {acknowledgeMutation.isPending && !acknowledgeMutation.variables.all && acknowledgeMutation.variables.eventId === event.id
+                                    ? 'Acknowledging…'
+                                    : 'Acknowledge'}
                                 </button>
                               )}
                             </div>
