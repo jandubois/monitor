@@ -89,6 +89,18 @@ This auto-constructs the callback URL from the system hostname and API port. Use
 
 The `--callback-url` enables direct probe triggering. Without it, triggered runs use polling (slower).
 
+## Menu Bar App
+
+`app/` is a macOS app that shows the number of alarms and waiting items in the menu bar. Click it to see the list of probes. It needs macOS 26, and Xcode to build it.
+
+```bash
+make install-app    # Installs ~/Applications/Monitor.app
+```
+
+If several Macs share this folder, quit the app on all of them before you install an update. The app keeps its token in the keychain. After an update, macOS asks for the keychain password, because it treats the new build as a different app; choose Always Allow.
+
+Enter the server's URL and its [limited token](docs/architecture.md#authentication) in the app's settings.
+
 ## API
 
 All endpoints require `Authorization: Bearer <token>` header.
@@ -117,8 +129,12 @@ cd probes/disk-space && go build -o disk-space .
 
 # Run tests
 go test ./...                           # Go tests
+make test-app                           # Menu bar app tests (macOS only)
 cd web/frontend && npm run test:run     # Frontend tests
 npm run test:e2e                        # E2E tests (requires running server)
+
+# Build the menu bar app as "build/Monitor (dev).app", with settings of its own
+make app
 ```
 
 ## Project Structure
@@ -134,6 +150,7 @@ internal/
   probes/            Built-in probes (disk-space, command, etc.)
 probes/              External probe executables
 web/frontend/        React SPA (TypeScript, Tailwind)
+app/                 macOS menu bar app (Swift)
 e2e/                 Playwright end-to-end tests
 docs/                Architecture and SDK documentation
 ```

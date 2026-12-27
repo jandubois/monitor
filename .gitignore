@@ -19,6 +19,8 @@ web/frontend/dist/
 .env.local
 
 # Build artifacts
+/build/
+/app/.build/
 /probes/disk-space/disk-space
 /probes/command/command
 /probes/debug/debug

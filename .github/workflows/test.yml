@@ -36,6 +36,12 @@ jobs:
       - name: Test
         run: go test ./cmd
 
+      - name: Lint the menu bar app
+        run: make lint-app
+
+      - name: Test the menu bar app
+        run: make test-app
+
   frontend:
     runs-on: ubuntu-latest
     steps:

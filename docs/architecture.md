@@ -462,6 +462,7 @@ internal/
   probes/            Built-in probe implementations
 probes/              External probe executables
 web/frontend/        React SPA
+app/                 macOS menu bar app (Swift)
 docs/
   architecture.md    This document
   probes.md          Probe SDK
