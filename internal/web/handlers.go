@@ -494,8 +494,11 @@ func (s *Server) handleListProbeConfigs(w http.ResponseWriter, r *http.Request) 
 	_ = json.NewEncoder(w).Encode(configs)
 }
 
+// recentStatusCount is the number of results that recent_statuses covers.
+const recentStatusCount = 15
+
 // queryProbeConfigs returns the probe configs selected by the given SQL clauses,
-// each with its last result, computed status, and open incidents.
+// each with its last result, recent statuses, computed status, and open incidents.
 func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...any) ([]map[string]any, error) {
 	// Without the transaction, a result that arrives between the queries would mix
 	// the old incidents with the new status.
@@ -525,6 +528,9 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 		       (SELECT message FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_message,
 		       (SELECT executed_at FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_executed_at,
 		       (SELECT metrics FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT 1) as last_metrics,
+		       (SELECT json_group_array(status ORDER BY executed_at DESC, id DESC) FROM (
+		           SELECT id, status, executed_at FROM probe_results WHERE probe_config_id = pc.id ORDER BY executed_at DESC, id DESC LIMIT ?
+		       )) as recent_statuses,
 		       NOT EXISTS (
 		           SELECT 1 FROM watcher_probe_types wpt
 		           JOIN probe_types wpt_pt ON wpt_pt.id = wpt.probe_type_id
@@ -534,7 +540,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 		FROM probe_configs pc
 		JOIN probe_types pt ON pt.id = pc.probe_type_id
 		LEFT JOIN watchers w ON w.id = pc.watcher_id
-	`+clauses, args...)
+	`+clauses, append([]any{recentStatusCount}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -557,6 +563,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 		var updatedAt, lastExecutedAt db.NullTime
 		var lastStatus, lastSummary, lastMessage, acknowledgedStatus *string
 		var lastMetrics db.JSONMap
+		var recentStatuses db.JSONStringArray
 		var orphaned int
 
 		if err := rows.Scan(
@@ -564,7 +571,7 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 			&arguments, &interval, &timeoutSeconds, &notificationChannels,
 			&watcherID, &watcherName, &watcherPaused, &nextRunAt, &groupPath, &keywords,
 			&createdAt, &updatedAt,
-			&lastStatus, &lastSummary, &lastMessage, &lastExecutedAt, &lastMetrics,
+			&lastStatus, &lastSummary, &lastMessage, &lastExecutedAt, &lastMetrics, &recentStatuses,
 			&orphaned, &acknowledgedStatus,
 		); err != nil {
 			return nil, err
@@ -634,6 +641,9 @@ func (s *Server) queryProbeConfigs(ctx context.Context, clauses string, args ...
 		}
 		if state.enabled && watcherPaused == 0 && (len(open) > 0 || isAlarm(condition) && !acknowledged) {
 			config["alarm"] = true
+		}
+		if len(recentStatuses) > 0 {
+			config["recent_statuses"] = recentStatuses
 		}
 		if lastSummary != nil {
 			config["last_summary"] = *lastSummary

@@ -163,6 +163,25 @@ func TestAlarmForUnknownAndAttention(t *testing.T) {
 	a.expectState(t, "status=warning condition_status=warning overdue=true alarm=true")
 }
 
+func TestRecentStatuses(t *testing.T) {
+	a := newAPITest(t)
+	if got, ok := a.probeConfig(t, 1)["recent_statuses"]; ok {
+		t.Errorf("got recent_statuses for a probe without results: %v", got)
+	}
+
+	a.pushResult(t, 0, "critical", "null") // too old to be included
+	a.pushResult(t, 1, "warning", "null")
+	for minute := 3; minute <= 15; minute++ {
+		a.pushResult(t, minute, "ok", "null")
+	}
+	a.pushResult(t, 2, "unknown", "null") // arrives late
+
+	want := "[" + strings.Repeat("ok ", 13) + "unknown warning]"
+	if got := fmt.Sprint(a.probeConfig(t, 1)["recent_statuses"]); got != want {
+		t.Errorf("expected %s, got %s", want, got)
+	}
+}
+
 func TestQueryResultsByStatus(t *testing.T) {
 	a := newAPITest(t)
 	for minute, status := range []string{"critical", "ok", "warning"} {

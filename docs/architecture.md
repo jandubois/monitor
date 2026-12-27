@@ -324,8 +324,9 @@ To acknowledge an alarm, send the probe's `condition_status`, such as `{"status"
 - `alarm`: `true` if the probe has an open incident, or if its `condition_status` is `critical`, `warning`, or `unknown` and isn't acknowledged. A disabled probe never has an alarm, and neither does a probe whose watcher is paused.
 - `incidents`: The probe's open incidents.
 - `attention_count`: The number of waiting items if `status` is `attention`.
+- `recent_statuses`: The statuses of the last 15 results, newest first. They ignore incidents and overdue runs, so the first one can differ from `status`.
 
-The server omits `overdue`, `acknowledged`, and `alarm` when they aren't `true`, and `incidents` when none are open. It omits `status` and `condition_status` if the probe doesn't have results yet and isn't overdue.
+The server omits `overdue`, `acknowledged`, and `alarm` when they aren't `true`, and `incidents` when none are open. If the probe doesn't have results yet, it omits `recent_statuses`. In that case it also omits `status` and `condition_status`, unless the probe is overdue.
 
 ### Push API (Watchers)
 
