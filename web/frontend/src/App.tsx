@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { api } from './api/client';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
@@ -16,12 +16,53 @@ const queryClient = new QueryClient({
   },
 });
 
-type Page = 'dashboard' | 'detail' | 'failures';
+interface Page {
+  path: string;
+  config?: ProbeConfig;
+}
+
+interface ProbePageProps {
+  id: string;
+  loadedConfig?: ProbeConfig;
+  onBack: () => void;
+}
+
+function ProbePage({ id, loadedConfig, onBack }: ProbePageProps) {
+  const isNumber = /^\d+$/.test(id);
+  const { data: config, error } = useQuery({
+    queryKey: ['probeConfig', Number(id)],
+    queryFn: () => api.getProbeConfig(Number(id)),
+    initialData: loadedConfig,
+    enabled: isNumber,
+    gcTime: 0, // ProbeDetail uses the same query, and needs it dropped when the page closes.
+  });
+
+  if (config) {
+    return <ProbeDetail config={config} onBack={onBack} />;
+  }
+
+  if (isNumber && !error) {
+    return <div className="p-6 text-gray-500">Loading...</div>;
+  }
+
+  return (
+    <div className="p-6">
+      <button
+        onClick={onBack}
+        className="mb-4 text-blue-600 hover:text-blue-800 flex items-center gap-1"
+      >
+        &larr; Back to Dashboard
+      </button>
+      <p className="text-gray-700">
+        {!error || error.message === 'API error: 404' ? `Probe ${id} not found.` : error.message}
+      </p>
+    </div>
+  );
+}
 
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
-  const [page, setPage] = useState<Page>('dashboard');
-  const [selectedConfig, setSelectedConfig] = useState<ProbeConfig | null>(null);
+  const [page, setPage] = useState<Page>({ path: location.pathname });
   const [loading, setLoading] = useState(() => !!api.getToken());
 
   useEffect(() => {
@@ -32,6 +73,12 @@ function App() {
         .catch(() => api.clearToken())
         .finally(() => setLoading(false));
     }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => setPage({ path: location.pathname });
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   if (loading) {
@@ -46,34 +93,32 @@ function App() {
     return <Login onLogin={() => setAuthenticated(true)} />;
   }
 
-  const handleProbeClick = (config: ProbeConfig) => {
-    setSelectedConfig(config);
-    setPage('detail');
+  const navigate = (path: string, config?: ProbeConfig) => {
+    history.pushState(null, '', path);
+    setPage({ path, config });
   };
 
-  const handleProbeIdClick = async (configId: number) => {
-    const config = await api.getProbeConfig(configId);
-    setSelectedConfig(config);
-    setPage('detail');
-  };
+  const probeId = page.path.match(/^\/probes\/([^/]+)$/)?.[1];
 
   return (
     <QueryClientProvider client={queryClient}>
       <div className="min-h-screen bg-gray-100">
-        {page === 'detail' && selectedConfig ? (
-          <ProbeDetail
-            config={selectedConfig}
-            onBack={() => setPage('dashboard')}
+        {probeId ? (
+          <ProbePage
+            key={probeId}
+            id={probeId}
+            loadedConfig={page.config}
+            onBack={() => navigate('/')}
           />
-        ) : page === 'failures' ? (
+        ) : page.path === '/failures' ? (
           <Failures
-            onBack={() => setPage('dashboard')}
-            onProbeClick={handleProbeIdClick}
+            onBack={() => navigate('/')}
+            onProbeClick={(configId) => navigate(`/probes/${configId}`)}
           />
         ) : (
           <Dashboard
-            onProbeClick={handleProbeClick}
-            onFailuresClick={() => setPage('failures')}
+            onProbeClick={(config) => navigate(`/probes/${config.id}`, config)}
+            onFailuresClick={() => navigate('/failures')}
           />
         )}
       </div>

@@ -230,6 +230,7 @@ TypeScript/React SPA served by the Go backend.
 - Configuration UI using self-described arguments
 - Notification channel management
 - Watcher health monitoring
+- A URL for each page: `/` (dashboard), `/probes/<id>` (probe detail), `/failures` (failure log)
 
 ## Authentication
 
