@@ -19,7 +19,10 @@ import Testing
     #expect(list.alarmCount == 4)
     #expect(list.attentionCount == 10)
     #expect(list.worstAlarm == .critical)
-    #expect(list.moreLabel == "4 more ok, 2 paused, 1 without results")
+    #expect(list.okTitle == "4 more ok, 2 paused, 1 without results")
+    #expect(ProbeCount.allCases.map(list.count) == [4, 10, 5, 3])
+    let unpinned = ProbeList(try fixtureProbes())
+    #expect(unpinned.okTitle == "5 ok, 2 paused, 1 without results")
   }
 
   @Test func anOpenIncidentKeepsAProbeOutOfTheAcknowledgedGroup() {
@@ -44,7 +47,7 @@ import Testing
     #expect(list.inactive.map(\.id) == [1, 2, 3, 4])
     #expect(list.inactive.allSatisfy { $0.reason == .paused })
     #expect(list.attentionCount == 0)
-    #expect(list.moreLabel == "4 paused")
+    #expect(list.okTitle == "4 paused")
   }
 
   @Test func sortsAcknowledgedProbesLikeAlarms() {

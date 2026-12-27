@@ -41,6 +41,9 @@ public struct Probe: Decodable, Equatable, Identifiable, Sendable {
   public let alarm: Bool?
   public let incidents: [Incident]?
   public let attentionCount: Int?
+  /// The statuses of the last results, newest first. Nil if the probe doesn't have results yet, or
+  /// if the server is too old to send them.
+  public let recentStatuses: [ProbeStatus]?
   public let lastSummary: String?
   public let lastMessage: String?
   public let lastExecutedAt: Date?
@@ -59,6 +62,17 @@ public struct Probe: Decodable, Equatable, Identifiable, Sendable {
     if let lastSummary, !lastSummary.isEmpty { return lastSummary }
     return lastMessage?.split(whereSeparator: \.isNewline).first.map(String.init)
   }
+
+  /// Why the probe has its status: the first open incident, or else the summary. The summary of
+  /// an overdue probe is old and can sound fine, so the reason then starts with "Overdue".
+  public var reason: String? {
+    if let incident = incidents?.first { return incident.summary }
+    guard overdue == true else { return summary }
+    return summary.map { "Overdue, last result: \($0)" } ?? "Overdue"
+  }
+
+  /// The recent statuses in the order for display, oldest first.
+  public var statusStrip: [ProbeStatus] { (recentStatuses ?? []).reversed() }
 
   /// The open incidents and the summary, one per line. The incidents come first because they
   /// can be the reason for an alarm that the summary doesn't explain.

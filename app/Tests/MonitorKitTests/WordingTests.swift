@@ -46,6 +46,13 @@ import Testing
     #expect(label(.notConfigured(.missingURL)) == "Monitor: not set up")
   }
 
+  @Test func describesTheCountsInWords() {
+    #expect(ProbeCount.allCases.map { $0.text(3) } == ["3 alarms", "3 waiting", "3 ok", "3 muted"])
+    #expect(ProbeCount.alarms.text(1) == "1 alarm")
+    #expect(ProbeCount.alarms.text(0) == "0 alarms")
+    #expect(ProbeCount.muted.text(nil) == "Muted: no current data")
+  }
+
   @Test func describesAProbesState() {
     let last = now - 240
     let next = now + 3400

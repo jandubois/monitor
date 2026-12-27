@@ -11,6 +11,20 @@ public enum InactiveReason: Sendable {
   }
 }
 
+/// The numbers at the top of the list.
+public enum ProbeCount: CaseIterable, Sendable {
+  case alarms, waiting, ok, muted
+
+  public var title: String {
+    switch self {
+    case .alarms: "Alarms"
+    case .waiting: "Waiting"
+    case .ok: "OK"
+    case .muted: "Muted"
+    }
+  }
+}
+
 /// The probes, grouped and sorted for display. Every probe is in exactly one group.
 public struct ProbeList: Sendable {
   public struct Inactive: Identifiable, Sendable {
@@ -56,13 +70,25 @@ public struct ProbeList: Sendable {
   /// The number of items that wait for the user, which can be more than one per probe.
   public var attentionCount: Int { attention.reduce(0) { $0 + ($1.attentionCount ?? 1) } }
 
+  public func count(_ count: ProbeCount) -> Int {
+    switch count {
+    case .alarms: alarmCount
+    case .waiting: attentionCount
+    case .ok: ok.count + pinned.count
+    case .muted: acknowledged.count + pausedCount
+    }
+  }
+
   public var worstAlarm: ProbeStatus? { alarms.first?.status }
 
-  /// Describes the `ok` and `inactive` groups, such as "5 more ok, 3 paused".
-  public var moreLabel: String? {
-    let paused = inactive.count { $0.reason == .paused }
+  private var pausedCount: Int { inactive.count { $0.reason == .paused } }
+
+  /// Describes the `ok` and `inactive` groups, such as "5 ok, 3 paused". Pinned probes are ok too
+  /// but not in these groups, so the text is "5 more ok" if there are any.
+  public var okTitle: String? {
     let parts = [
-      (ok.count, "more ok"), (paused, "paused"), (inactive.count - paused, "without results"),
+      (ok.count, pinned.isEmpty ? "ok" : "more ok"), (pausedCount, "paused"),
+      (inactive.count - pausedCount, "without results"),
     ]
     let text = parts.filter { $0.0 > 0 }.map { "\($0) \($1)" }.joined(separator: ", ")
     return text.isEmpty ? nil : text

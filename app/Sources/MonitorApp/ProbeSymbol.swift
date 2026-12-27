@@ -8,7 +8,7 @@ struct ProbeSymbol: View {
   var body: some View {
     let status = probe.status ?? .unknown
     if probe.inactiveReason != nil {
-      Image(systemName: "circle.dotted").foregroundStyle(.gray)
+      Image(systemName: "circle.dotted").foregroundStyle(Theme.unknown)
     } else if probe.isAcknowledged {
       Image(systemName: "circle").foregroundStyle(status.color)
     } else {
@@ -28,11 +28,11 @@ extension ProbeStatus {
 
   var color: Color {
     switch self {
-    case .critical: .red
-    case .warning: .yellow
-    case .attention: .blue
-    case .ok: .green
-    case .unknown: .gray
+    case .critical: Theme.critical
+    case .warning: Theme.warning
+    case .attention: Theme.attention
+    case .ok: Theme.ok
+    case .unknown: Theme.unknown
     }
   }
 }

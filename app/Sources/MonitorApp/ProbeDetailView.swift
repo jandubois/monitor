@@ -28,7 +28,7 @@ struct ProbeDetailView: View {
     Divider()
     VStack(alignment: .leading, spacing: 6) {
       if let note = detail.note {
-        Text(note).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(note)
+        Text(note).font(.callout).foregroundStyle(Theme.secondary).lineLimit(1).help(note)
       }
       actions
     }
@@ -64,7 +64,7 @@ struct ProbeDetailView: View {
         ProbeSymbol(probe: probe).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
           Text(probe.nameWithWatcher).font(.headline)
-          Text(probe.stateLine(now: .now)).foregroundStyle(.secondary)
+          Text(probe.stateLine(now: .now)).foregroundStyle(Theme.secondary)
         }
       }
     }
@@ -77,7 +77,7 @@ struct ProbeDetailView: View {
     } label: {
       Image(systemName: isPinned ? "pin.fill" : "pin")
     }
-    .help(isPinned ? "Unpin" : "Keep visible in the list while ok")
+    .help(isPinned ? "Unpin" : "Show above the other ok probes")
     .accessibilityLabel("Pin")
     .accessibilityValue(isPinned ? "on" : "off")
   }
@@ -92,7 +92,7 @@ struct ProbeDetailView: View {
   private func incidentRow(_ incident: Incident) -> some View {
     VStack(alignment: .trailing, spacing: 4) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text("!").bold().foregroundStyle(.red).accessibilityHidden(true)
+        Text("!").bold().foregroundStyle(Theme.critical).accessibilityHidden(true)
         Text(incident.summary).textSelection(.enabled)
         if let url = incident.webURL {
           Link(destination: url) { Image(systemName: "arrow.up.right") }
@@ -129,7 +129,7 @@ struct ProbeDetailView: View {
                 .foregroundStyle(run.status.color)
                 .accessibilityHidden(true)
               Text(run.status.rawValue)
-              Text(run.startText(now: .now)).foregroundStyle(.secondary)
+              Text(run.startText(now: .now)).foregroundStyle(Theme.secondary)
             }
             .accessibilityElement(children: .combine)
           }
@@ -137,7 +137,7 @@ struct ProbeDetailView: View {
       }
     case .failed(let problem):
       Divider()
-      section { Text(problem).foregroundStyle(.secondary) }
+      section { Text(problem).foregroundStyle(Theme.secondary) }
     }
   }
 

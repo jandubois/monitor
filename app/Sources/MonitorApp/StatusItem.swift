@@ -32,6 +32,8 @@ import SwiftUI
     item.button?.imagePosition = .imageLeading
     self.item = item
     popover.behavior = .transient
+    // Extends the view's background into the arrow, which is glass otherwise.
+    popover.hasFullSizeContent = true
 
     updates = Task { [weak self, store] in
       for await _ in Observations({ store.state }) { self?.update() }
@@ -70,7 +72,7 @@ import SwiftUI
     guard let button = item?.button else { return }
     detail.select(probeID)
     Task { await notifier.readPermission() }
-    // A new view starts with the list of ok probes collapsed.
+    // A new view starts at the top of the list.
     let content = NSHostingController(
       rootView: PopoverView(
         store: store, detail: detail, preferences: preferences, notifier: notifier,

@@ -84,6 +84,11 @@
     "notification_channels": null,
     "probe_type_id": 1,
     "probe_type_name": "debug",
+    "recent_statuses": [
+      "critical",
+      "critical",
+      "ok"
+    ],
     "status": "critical",
     "timeout_seconds": 30,
     "watcher_id": 1,
@@ -295,6 +300,11 @@
     "notification_channels": null,
     "probe_type_id": 1,
     "probe_type_name": "debug",
+    "recent_statuses": [
+      "ok",
+      "ok",
+      "warning"
+    ],
     "status": "critical",
     "timeout_seconds": 30,
     "watcher_id": 3,

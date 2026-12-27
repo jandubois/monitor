@@ -10,7 +10,6 @@ struct PopoverView: View {
   let openSettings: () -> Void
   let openDashboard: (URL) -> Void
   let openNotificationSettings: () -> Void
-  @State private var showsMore = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -19,19 +18,20 @@ struct PopoverView: View {
           probe: probe, detail: detail, preferences: preferences,
           openInDashboard: { openDashboard(settings.dashboardURL(probeID: probe.id)) })
       } else {
+        CountsBar(list: list)
         content
-        Divider()
-        if let problem = notifier.permission.problem {
-          notificationProblem(problem)
-          Divider()
-        }
+        if let problem = notifier.permission.problem { notificationProblem(problem) }
         footer
       }
     }
-    .frame(width: 360)
-    // The popover's glass takes on the color of the window behind it, and the status colors
-    // are hard to see on a medium gray.
-    .background(Color(nsColor: .windowBackgroundColor).opacity(0.85))
+    .frame(width: 372)
+    .foregroundStyle(Theme.primary)
+    .background(Theme.panel)
+  }
+
+  private var list: ProbeList? {
+    guard case .current(let probes, _) = store.state else { return nil }
+    return ProbeList(probes, pinned: preferences.pinned)
   }
 
   @ViewBuilder private var content: some View {
@@ -41,7 +41,7 @@ struct PopoverView: View {
         Button("Settings…", action: openSettings)
       }
     case .connecting:
-      MessageView(title: "Connecting to \(host)…")
+      MessageView(title: "Connecting to \(host)…") {}
     case .unreachable(let error, let lastUpdate):
       MessageView(
         title: error.title(host: host), detail: error.detail,
@@ -49,11 +49,12 @@ struct PopoverView: View {
       ) {
         if error == .tokenRejected { Button("Settings…", action: openSettings) }
       }
-    case .current(let probes, _):
-      let list = ProbeList(probes, pinned: preferences.pinned)
-      ScrollsIfTooHigh {
-        ProbeListView(
-          list: list, openProbe: { detail.select($0.id) }, showsMore: $showsMore)
+    case .current:
+      if let list {
+        ScrollsIfTooHigh {
+          ProbeListView(
+            list: list, preferences: preferences, openProbe: { detail.select($0.id) })
+        }
       }
     }
   }
@@ -61,45 +62,53 @@ struct PopoverView: View {
   private var host: String { store.settings?.url.host() ?? "the server" }
 
   private func notificationProblem(_ problem: NotificationPermission.Problem) -> some View {
-    HStack(alignment: .firstTextBaseline) {
-      Text(problem.message)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      Spacer(minLength: 0)
+    MessageView(detail: problem.message) {
       if problem == .off {
         Button("Turn On…", action: openNotificationSettings)
           .accessibilityLabel("Turn on notifications in System Settings")
       }
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 8)
   }
 
   private var footer: some View {
-    HStack {
-      Button("Open dashboard") {
+    HStack(spacing: 8) {
+      Button {
         if let url = store.settings?.url { openDashboard(url) }
+      } label: {
+        HStack(spacing: 7) {
+          Image(systemName: "rectangle.3.group")
+          Text("Dashboard")
+        }
       }
       .disabled(store.settings == nil)
+      .accessibilityLabel("Open dashboard")
       Spacer()
-      Button("Refresh") { Task { await store.refresh() } }
-        .disabled(store.settings == nil)
-      Spacer()
+      Button {
+        Task { await store.refresh() }
+      } label: {
+        Image(systemName: "arrow.clockwise")
+      }
+      .disabled(store.settings == nil)
+      .help("Refresh")
+      .accessibilityLabel("Refresh")
       Menu {
         Button("Settings…", action: openSettings)
         Button(notifier.permission.quitTitle) { NSApp.terminate(nil) }
           .disabled(!notifier.permission.canQuit)
       } label: {
-        Image(systemName: "gearshape")
+        Image(systemName: "slider.horizontal.3")
       }
       .menuIndicator(.hidden)
       .fixedSize()
+      .help("Settings and Quit")
       .accessibilityLabel("Settings and Quit menu")
     }
-    .buttonStyle(.borderless)
+    .buttonStyle(PanelButtonStyle())
     .menuStyle(.button)
-    .padding(.horizontal, 12)
-    .padding(.vertical, 8)
+    .padding(.horizontal, Theme.margin)
+    .padding(.vertical, 10)
+    .background(Theme.bar)
+    .overlay(alignment: .top) { Hairline() }
   }
 }
 
@@ -112,32 +121,74 @@ struct ScrollsIfTooHigh<Content: View>: View {
       content
       ScrollView { content }
     }
-    .frame(maxHeight: 560)
+    .frame(maxHeight: 680)
   }
 }
 
-/// Stands in for the list when there are no current statuses.
+/// Shows the number of alarms, waiting items, ok probes and muted probes, or dashes when there
+/// are no current statuses.
+private struct CountsBar: View {
+  let list: ProbeList?
+
+  var body: some View {
+    HStack(spacing: 0) {
+      ForEach(ProbeCount.allCases, id: \.self) { count in
+        let number = list?.count(count)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(number.map(String.init) ?? "–")
+            .font(.system(size: 26, weight: .semibold, design: .monospaced))
+            .foregroundStyle((number ?? 0) == 0 ? Theme.dim : count.color)
+          Text(count.title).font(Theme.titleFont).foregroundStyle(Theme.secondary)
+        }
+        .padding(.horizontal, Theme.margin)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .trailing) {
+          if count != ProbeCount.allCases.last { Theme.hairline.frame(width: 1) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count.text(number))
+      }
+    }
+    .background(Theme.bar)
+  }
+}
+
+extension ProbeCount {
+  fileprivate var color: Color {
+    switch self {
+    case .alarms: Theme.critical
+    case .waiting: Theme.attention
+    case .ok: Theme.primary
+    case .muted: Theme.secondary
+    }
+  }
+}
+
+/// Explains a problem, or why there are no current statuses.
 private struct MessageView<Actions: View>: View {
-  let title: String
+  var title: String?
   var detail: String?
   var note: String?
   @ViewBuilder let actions: Actions
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(title).font(.headline)
-      if let detail { Text(detail) }
-      if let note { Text(note).foregroundStyle(.secondary) }
-      actions
+    VStack(alignment: .leading, spacing: 3) {
+      if let title { Text(title).font(.system(size: 16, weight: .semibold)) }
+      if let detail { Text(detail).foregroundStyle(Theme.secondary) }
+      if let note {
+        Text(note)
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(Theme.value)
+          .padding(.top, 6)
+      }
+      actions.buttonStyle(PanelButtonStyle()).padding(.top, 6)
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(12)
-  }
-}
-
-extension MessageView where Actions == EmptyView {
-  init(title: String) {
-    self.init(title: title) { EmptyView() }
+    .statusBar(Theme.unknown)
+    .padding(.horizontal, Theme.margin)
+    .padding(.vertical, 16)
+    .overlay(alignment: .top) { Hairline() }
   }
 }

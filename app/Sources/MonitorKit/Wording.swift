@@ -39,6 +39,19 @@ extension Probe {
   }
 }
 
+extension ProbeCount {
+  /// The count in words, such as "3 alarms". The number is nil without current statuses.
+  public func text(_ number: Int?) -> String {
+    guard let number else { return "\(title): no current data" }
+    return switch self {
+    case .alarms: number == 1 ? "1 alarm" : "\(number) alarms"
+    case .waiting: "\(number) waiting"
+    case .ok: "\(number) ok"
+    case .muted: "\(number) muted"
+    }
+  }
+}
+
 extension StatusRun {
   /// When the probe's status changed to this one, such as "started 32m ago".
   public func startText(now: Date) -> String {
@@ -59,11 +72,8 @@ extension MonitorStore.State {
       text = "no current data, \(update)"
     case .current(let probes, _):
       let list = ProbeList(probes)
-      var parts: [String] = []
-      if list.alarmCount > 0 {
-        parts.append(list.alarmCount == 1 ? "1 alarm" : "\(list.alarmCount) alarms")
-      }
-      if list.attentionCount > 0 { parts.append("\(list.attentionCount) waiting") }
+      let parts = [ProbeCount.alarms, .waiting].filter { list.count($0) > 0 }
+        .map { $0.text(list.count($0)) }
       text = parts.isEmpty ? "no alarms" : parts.joined(separator: ", ")
     }
     return "Monitor: \(text)"

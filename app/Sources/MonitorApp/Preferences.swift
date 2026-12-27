@@ -7,12 +7,18 @@ import Observation
 @MainActor @Observable final class Preferences {
   private static let serverURLKey = "serverURL"
   private static let pinnedKey = "pinnedProbes"
+  private static let okFoldedKey = "okFolded"
   private static let notificationMemoryKey = "notificationMemory"
 
   private(set) var pinned: Set<Int>
+  /// Whether the section with the ok and inactive probes is collapsed to its title.
+  var isOKFolded: Bool {
+    didSet { UserDefaults.standard.set(isOKFolded, forKey: Self.okFoldedKey) }
+  }
 
   init() {
     pinned = Set(UserDefaults.standard.array(forKey: Self.pinnedKey) as? [Int] ?? [])
+    isOKFolded = UserDefaults.standard.bool(forKey: Self.okFoldedKey)
   }
 
   var serverURL: String {

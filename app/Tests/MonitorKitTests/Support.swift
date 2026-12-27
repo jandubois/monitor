@@ -20,15 +20,15 @@ func probe(
   _ id: Int, _ name: String = "Probe", watcher: String? = nil, enabled: Bool = true,
   status: ProbeStatus? = .ok, condition: ProbeStatus? = nil, overdue: Bool? = nil,
   acknowledged: Bool? = nil, alarm: Bool? = nil,
-  incidents: [Incident]? = nil, attentionCount: Int? = nil,
+  incidents: [Incident]? = nil, attentionCount: Int? = nil, recent: [ProbeStatus]? = nil,
   summary: String? = nil, message: String? = nil, lastRun: Date? = nil, nextRun: Date? = nil
 ) -> Probe {
   Probe(
     id: id, name: name, watcherName: watcher, enabled: enabled, timeoutSeconds: 30, status: status,
     conditionStatus: condition ?? status, overdue: overdue,
     acknowledged: acknowledged, alarm: alarm, incidents: incidents,
-    attentionCount: attentionCount, lastSummary: summary, lastMessage: message,
-    lastExecutedAt: lastRun, nextRunAt: nextRun)
+    attentionCount: attentionCount, recentStatuses: recent, lastSummary: summary,
+    lastMessage: message, lastExecutedAt: lastRun, nextRunAt: nextRun)
 }
 
 func incident(_ id: Int, _ summary: String = "Incident", url: String? = nil) -> Incident {

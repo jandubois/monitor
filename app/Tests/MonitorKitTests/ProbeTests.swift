@@ -21,12 +21,16 @@ import Testing
       ])
     #expect(bot.lastSummary == "18 merged, 5 re-runs")
     #expect(bot.lastExecutedAt == Date(timeIntervalSince1970: 1_798_356_609))
+    #expect(bot.recentStatuses == [.ok, .ok, .warning])
+    #expect(probes.first { $0.name == "Never ran" }?.recentStatuses == nil)
     #expect(probes.first { $0.name == "GitHub inbox" }?.attentionCount == 10)
     #expect(probes.first { $0.name == "Disk: / on parked" }?.overdue == true)
   }
 
   @Test func decodesAnUnfamiliarStatusAsUnknown() throws {
     #expect(try decodeProbe(#""status": "exploded""#).status == .unknown)
+    let recent = try decodeProbe(#""recent_statuses": ["ok", "exploded"]"#).recentStatuses
+    #expect(recent == [.ok, .unknown])
   }
 
   @Test(arguments: [
@@ -50,6 +54,26 @@ import Testing
     #expect(probe(1, summary: "Short", message: "Long").summary == "Short")
     #expect(probe(1, summary: "", message: "First\n\nSecond").summary == "First")
     #expect(probe(1).summary == nil)
+  }
+
+  @Test func theStripEndsWithTheNewestStatus() {
+    let recent = [ProbeStatus.critical, .ok, .warning]
+    #expect(probe(1, recent: recent).statusStrip == [.warning, .ok, .critical])
+    #expect(probe(1).statusStrip.isEmpty)
+  }
+
+  @Test func theFirstIncidentIsTheReason() {
+    let incidents = [incident(1, "One"), incident(2, "Two")]
+    #expect(probe(1, incidents: incidents, summary: "Fine").reason == "One")
+    #expect(probe(1, incidents: [], summary: "Fine").reason == "Fine")
+    #expect(probe(1).reason == nil)
+  }
+
+  @Test func theReasonSaysThatAProbeIsOverdue() {
+    #expect(probe(1, overdue: true, summary: "Fine").reason == "Overdue, last result: Fine")
+    #expect(probe(1, overdue: true).reason == "Overdue")
+    let incidents = [incident(1, "One")]
+    #expect(probe(1, overdue: true, incidents: incidents).reason == "One")
   }
 
   @Test(arguments: [ProbeStatus.critical, .warning, .unknown])
