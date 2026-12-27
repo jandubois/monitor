@@ -47,6 +47,9 @@ services:
       --push-url=http://web:8080
       --callback-url=http://watcher:8081
     restart: unless-stopped
+    volumes:
+      # Keeps the watcher's token, so that a new container doesn't need approval again.
+      - ${DATA_DIR:?DATA_DIR is required}/watcher:/root/.config/monitor
     depends_on:
       web:
         condition: service_healthy
