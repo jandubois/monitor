@@ -44,7 +44,11 @@ type StatusChange struct {
 // ok never does.
 func (c *StatusChange) ShouldNotify() bool {
 	if c.NewStatus == probe.StatusAttention {
-		return c.OldStatus == probe.StatusCritical || c.OldStatus == probe.StatusWarning
+		switch c.OldStatus {
+		case probe.StatusCritical, probe.StatusWarning, probe.StatusUnknown:
+			return true
+		}
+		return false
 	}
 	if c.OldStatus == probe.StatusAttention && c.NewStatus == probe.StatusOK {
 		return false

@@ -394,7 +394,7 @@ Watcher endpoints use per-watcher token authentication.
 
 **Triggers:**
 - Status change (ok→warning, ok→critical, etc.)
-- Recovery (critical→ok, warning→ok, critical→attention, warning→attention)
+- Recovery (from critical, warning or unknown to ok or attention)
 - External alerts (always notify on critical)
 
 Other changes to `attention` don't send a notification, and neither does attention→ok.

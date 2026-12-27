@@ -93,7 +93,7 @@ func TestAttentionNotifications(t *testing.T) {
 		{"warning", "[warning] Probe"},
 		{"attention", "[attention] Probe"},
 		{"unknown", "[unknown] Probe"},
-		{"attention", ""},
+		{"attention", "[attention] Probe"},
 		{"critical", "[critical] Probe"},
 		{"ok", "[ok] Probe"},
 	} {
