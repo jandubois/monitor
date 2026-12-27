@@ -5,7 +5,12 @@
     "executed_at": "2026-12-27T07:24:28Z",
     "id": 3,
     "message": "73 GB free < 100 GB minimum",
-    "metrics": {},
+    "metrics": {
+      "free_bytes": 78383153152,
+      "free_gb": 73,
+      "free_percent": 14.8,
+      "total_bytes": 530428461056
+    },
     "probe_config_id": 1,
     "recorded_at": "2026-12-27T07:56:28Z",
     "scheduled_at": "2026-12-27T07:24:28Z",
@@ -18,7 +23,12 @@
     "executed_at": "2026-12-27T06:24:28Z",
     "id": 2,
     "message": "104 GB free",
-    "metrics": {},
+    "metrics": {
+      "free_bytes": 111669149696,
+      "nested": {"free_bytes": 1},
+      "nothing": null,
+      "total_bytes": "530428461056"
+    },
     "probe_config_id": 1,
     "recorded_at": "2026-12-27T07:56:28Z",
     "scheduled_at": "2026-12-27T06:24:28Z",
@@ -31,7 +41,7 @@
     "executed_at": "2026-12-27T05:24:28Z",
     "id": 1,
     "message": "120 GB free",
-    "metrics": {},
+    "metrics": null,
     "probe_config_id": 1,
     "recorded_at": "2026-12-27T07:56:28Z",
     "scheduled_at": "2026-12-27T05:24:28Z",

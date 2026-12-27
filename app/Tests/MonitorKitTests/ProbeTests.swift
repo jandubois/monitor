@@ -22,6 +22,8 @@ import Testing
     #expect(bot.lastSummary == "18 merged, 5 re-runs")
     #expect(bot.lastExecutedAt == Date(timeIntervalSince1970: 1_798_356_609))
     #expect(bot.recentStatuses == [.ok, .ok, .warning])
+    #expect(
+      probes.first { $0.name == "Disk: / on laptop" }?.arguments == Numbers(["Min Free GB": 100]))
     #expect(probes.first { $0.name == "Never ran" }?.recentStatuses == nil)
     #expect(probes.first { $0.name == "GitHub inbox" }?.attentionCount == 10)
     #expect(probes.first { $0.name == "Disk: / on parked" }?.overdue == true)

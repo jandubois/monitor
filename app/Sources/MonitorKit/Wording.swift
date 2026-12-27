@@ -24,10 +24,34 @@ public func updateTime(
 }
 
 extension Probe {
-  /// The status and the times of the last and the next run, such as "ok · 4m ago, next in 56m".
-  public func stateLine(now: Date) -> String {
-    var state = inactiveReason?.label ?? (status ?? .unknown).rawValue
-    if isAcknowledged { state += ", acknowledged" }
+  /// The status with a capital letter, or why the probe is inactive.
+  public var stateTitle: String {
+    let state = inactiveReason?.label ?? (status ?? .unknown).rawValue
+    return state == "ok" ? "OK" : state.prefix(1).uppercased() + state.dropFirst()
+  }
+
+  /// What to show after the title, such as " since 12:21 PM, acknowledged". The latest run is nil
+  /// until the history has loaded.
+  public func stateSuffix(
+    latestRun: StatusRun?, now: Date, formatTime: (Date) -> String
+  ) -> String {
+    guard inactiveReason == nil else { return "" }
+    var text = ""
+    if status != conditionStatus, let count = incidents?.count, count > 0 {
+      text = " until you acknowledge \(count == 1 ? "1 incident" : "\(count) incidents")"
+    } else if let latestRun, latestRun.status == status {
+      text =
+        latestRun.isStartKnown
+        ? " since \(formatTime(latestRun.since))"
+        : " for over \(shortAge(of: latestRun.since, now: now))"
+    }
+    if overdue == true { text += ", overdue" }
+    if isAcknowledged { text += ", acknowledged" }
+    return text
+  }
+
+  /// The times of the last and the next run, such as "4m ago, next in 56m".
+  public func runTimes(now: Date) -> String {
     var times: [String] = []
     if let lastExecutedAt { times.append("\(shortAge(of: lastExecutedAt, now: now)) ago") }
     if overdue == true {
@@ -35,7 +59,38 @@ extension Probe {
     } else if enabled, let nextRunAt {
       times.append(nextRunAt > now ? "next in \(shortAge(of: now, now: nextRunAt))" : "due now")
     }
-    return times.isEmpty ? state : "\(state) · \(times.joined(separator: ", "))"
+    return times.joined(separator: ", ")
+  }
+
+  /// The title for a number of statuses. The number can be 0 for a probe that has run, if the
+  /// history hasn't loaded and the server is too old to send recent statuses with the probe.
+  public func runsTitle(count: Int) -> String {
+    if count > 1 { return "Last \(count) runs" }
+    return count == 1 || lastExecutedAt != nil ? "Last run" : "No runs yet"
+  }
+}
+
+extension DiskSpace {
+  public var usedText: String { usedShare.formatted(.percent.precision(.fractionLength(0))) }
+
+  /// Names the time since the first point, such as "Free space, last 4 days".
+  public func trendTitle(now: Date) -> String { "Free space, \(trendSpan(now: now))" }
+
+  /// Describes the trend for VoiceOver.
+  public func trendLabel(now: Date) -> String {
+    let first = sizeText(points.first?.free ?? free)
+    let text = "In the \(trendSpan(now: now)), free space went from \(first) to \(sizeText(free))"
+    return trendMinimum.map { "\(text), and the minimum is \(sizeText($0))" } ?? text
+  }
+
+  private func trendSpan(now: Date) -> String {
+    let minutes = now.timeIntervalSince(points.first?.date ?? now) / 60
+    return switch minutes {
+    case ..<1.5: "last minute"
+    case ..<120: "last \(Int(minutes.rounded())) minutes"
+    case ..<(48 * 60): "last \(Int((minutes / 60).rounded())) hours"
+    default: "last \(Int((minutes / 60 / 24).rounded())) days"
+    }
   }
 }
 

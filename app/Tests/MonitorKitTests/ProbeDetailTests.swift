@@ -169,11 +169,11 @@ import Testing
   @Test func loadsTheHistory() async throws {
     #expect(detail.history == .loading)
     let task = Task { await detail.loadHistory() }
-    try await loads.answer(0, .success([ProbeResult(status: .critical, executedAt: start)]))
+    let result = ProbeResult(status: .critical, executedAt: start)
+    try await loads.answer(0, .success([result]))
     await task.value
     #expect(loads.inputs == [1])
-    #expect(
-      detail.history == .loaded([StatusRun(status: .critical, since: start, isStartKnown: true)]))
+    #expect(detail.history == .loaded([result]))
     detail.select(2)
     #expect(detail.history == .loading)
   }

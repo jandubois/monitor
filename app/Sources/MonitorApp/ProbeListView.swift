@@ -25,7 +25,7 @@ struct ProbeListView: View {
       }
       section("Pinned", list.pinned) { okRow($0, prefix: "Pinned, ok") }
       if let title = list.okTitle {
-        ListSection {
+        PanelSection {
           okHeader(title)
         } rows: {
           if !preferences.isOKFolded {
@@ -46,7 +46,7 @@ struct ProbeListView: View {
     _ title: String, _ probes: [Probe], @ViewBuilder row: @escaping (Probe) -> some View
   ) -> some View {
     if !probes.isEmpty {
-      ListSection {
+      PanelSection {
         Text(title).accessibilityAddTraits(.isHeader)
       } rows: {
         ForEach(probes, content: row)
@@ -84,26 +84,6 @@ struct ProbeListView: View {
   private func statusName(_ probe: Probe) -> String { (probe.status ?? .unknown).rawValue }
 }
 
-private struct ListSection<Header: View, Rows: View>: View {
-  @ViewBuilder let header: Header
-  @ViewBuilder let rows: Rows
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      header
-        .font(Theme.titleFont)
-        .foregroundStyle(Theme.secondary)
-        .padding(.horizontal, Theme.margin)
-        .padding(.bottom, 3)
-      rows
-    }
-    .padding(.top, 9)
-    .padding(.bottom, 6)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .overlay(alignment: .top) { Hairline() }
-  }
-}
-
 /// Shows a probe with the reason for its status, its recent runs and the age of its last result.
 private struct ReasonRow: View {
   let probe: Probe
@@ -131,7 +111,7 @@ private struct ReasonRow: View {
         }
         .fixedSize()
       }
-      .statusBar((probe.status ?? .unknown).color, isOutlined: probe.isAcknowledged)
+      .statusBar(probe.color, isOutlined: probe.isAcknowledged)
       .padding(.vertical, 8)
     }
     .accessibilityLabel(label)
@@ -187,19 +167,5 @@ private struct RowButton<Content: View>: View {
     .buttonStyle(.plain)
     .onHover { isHovered = $0 }
     .help(probe.tooltip)
-  }
-}
-
-private struct StatusStrip: View {
-  /// Oldest first.
-  let statuses: [ProbeStatus]
-
-  var body: some View {
-    HStack(spacing: 2) {
-      ForEach(Array(statuses.enumerated()), id: \.offset) { _, status in
-        RoundedRectangle(cornerRadius: 1).fill(status.color).frame(width: 4, height: 14)
-      }
-    }
-    .accessibilityHidden(true)
   }
 }

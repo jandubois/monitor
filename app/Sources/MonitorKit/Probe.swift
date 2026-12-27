@@ -21,6 +21,7 @@ public struct Incident: Decodable, Equatable, Sendable {
 public struct ProbeResult: Decodable, Equatable, Sendable {
   public let status: ProbeStatus
   public let executedAt: Date
+  let metrics: Numbers?
 
   /// The server returns at most this many results.
   static let limit = 100
@@ -48,6 +49,7 @@ public struct Probe: Decodable, Equatable, Identifiable, Sendable {
   public let lastMessage: String?
   public let lastExecutedAt: Date?
   public let nextRunAt: Date?
+  public let arguments: Numbers?
 
   /// The name followed by " on <watcher>", unless the name already contains the watcher's name.
   public var nameWithWatcher: String {

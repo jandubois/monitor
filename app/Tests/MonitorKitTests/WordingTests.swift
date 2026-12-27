@@ -53,22 +53,88 @@ import Testing
     #expect(ProbeCount.muted.text(nil) == "Muted: no current data")
   }
 
-  @Test func describesAProbesState() {
+  @Test func describesTheTimesOfTheRuns() {
     let last = now - 240
     let next = now + 3400
-    func line(_ probe: Probe) -> String { probe.stateLine(now: now) }
+    func times(_ probe: Probe) -> String { probe.runTimes(now: now) }
+    #expect(times(probe(1, lastRun: last, nextRun: next)) == "4m ago, next in 56m")
+    #expect(times(probe(1, lastRun: last, nextRun: now - 1)) == "4m ago, due now")
+    #expect(times(probe(1, overdue: true, lastRun: last, nextRun: last)) == "4m ago, overdue")
+    #expect(times(probe(1, enabled: false, lastRun: last, nextRun: next)) == "4m ago")
+    #expect(times(probe(1, status: nil)) == "")
+    #expect(times(probe(1, lastRun: last)) == "4m ago")
+  }
+
+  func state(_ probe: Probe, _ run: StatusRun? = nil) -> String {
+    probe.stateTitle + probe.stateSuffix(latestRun: run, now: now) { _ in "07:29" }
+  }
+
+  @Test func describesAProbesState() {
+    let critical = StatusRun(status: .critical, since: now - 60, isStartKnown: true)
+    let warning = StatusRun(status: .warning, since: now - 300_000, isStartKnown: false)
+    let alarm = probe(1, status: .critical, alarm: true)
+    #expect(state(alarm) == "Critical")
+    #expect(state(alarm, critical) == "Critical since 07:29")
+    // The history is older than the status.
+    #expect(state(alarm, warning) == "Critical")
     #expect(
-      line(probe(1, status: .critical, alarm: true, lastRun: last, nextRun: next))
-        == "critical · 4m ago, next in 56m")
+      state(probe(1, status: .warning, acknowledged: true), warning)
+        == "Warning for over 3d, acknowledged")
+    let overdue = probe(1, status: .critical, overdue: true, alarm: true)
+    #expect(state(overdue, critical) == "Critical since 07:29, overdue")
+    #expect(state(overdue) == "Critical, overdue")
+    #expect(state(probe(1, enabled: false, status: .critical), critical) == "Paused")
+    #expect(state(probe(1, status: nil)) == "No results yet")
+    #expect(state(probe(1)) == "OK")
+  }
+
+  @Test func saysHowManyIncidentsToAcknowledge() {
+    let run = StatusRun(status: .critical, since: now - 60, isStartKnown: true)
+    func text(_ condition: ProbeStatus, overdue: Bool? = nil, count: Int = 2) -> String {
+      let incidents = (0..<count).map { incident($0) }
+      return state(
+        probe(
+          1, status: .critical, condition: condition, overdue: overdue, alarm: true,
+          incidents: incidents), run)
+    }
+    #expect(text(.ok) == "Critical until you acknowledge 2 incidents")
+    #expect(text(.ok, count: 1) == "Critical until you acknowledge 1 incident")
+    #expect(text(.warning, overdue: true) == "Critical until you acknowledge 2 incidents, overdue")
+    // The probe stays critical without the incidents.
+    #expect(text(.critical) == "Critical since 07:29")
+  }
+
+  @Test func namesTheNumberOfRuns() {
+    #expect(probe(1, lastRun: now).runsTitle(count: 48) == "Last 48 runs")
+    #expect(probe(1, lastRun: now).runsTitle(count: 1) == "Last run")
+    #expect(probe(1, lastRun: now).runsTitle(count: 0) == "Last run")
+    #expect(probe(1).runsTitle(count: 0) == "No runs yet")
+  }
+
+  @Test(arguments: [
+    (60.0, "last minute"), (7140.0, "last 119 minutes"), (7200.0, "last 2 hours"),
+    (169_200.0, "last 47 hours"), (172_800.0, "last 2 days"), (356_400.0, "last 4 days"),
+  ])
+  func namesTheTimeSpanOfATrend(seconds: Double, text: String) throws {
     #expect(
-      line(probe(1, status: .warning, acknowledged: true, lastRun: last, nextRun: now - 1))
-        == "warning, acknowledged · 4m ago, due now")
+      try disk(hoursAgo: [0, seconds / 3600], now: now).trendTitle(now: now)
+        == "Free space, \(text)")
+  }
+
+  @Test func describesATrend() throws {
+    let text = "In the last 4 days, free space went from 104 GB to 8.2 GB"
+    #expect(try disk(hoursAgo: [0, 99], now: now).trendLabel(now: now) == text)
     #expect(
-      line(probe(1, status: .critical, overdue: true, alarm: true, lastRun: last, nextRun: last))
-        == "critical · 4m ago, overdue")
-    #expect(line(probe(1, enabled: false, lastRun: last, nextRun: next)) == "paused · 4m ago")
-    #expect(line(probe(1, status: nil)) == "no results yet")
-    #expect(line(probe(1, lastRun: last)) == "ok · 4m ago")
+      try disk(hoursAgo: [0, 99], now: now, minimum: 20).trendLabel(now: now)
+        == "\(text), and the minimum is 20 GB")
+  }
+
+  private func disk(hoursAgo: [Double], now: Date, minimum: Double? = nil) throws -> DiskSpace {
+    let results = zip([8.2, 104], hoursAgo).map { free, hours in
+      diskResult(free: free, size: 494, at: now - hours * 3600)
+    }
+    return try #require(
+      DiskSpace(results: results, arguments: minimum.map { Numbers(["Min Free GB": $0]) }))
   }
 
   @Test func describesARunOfResults() {

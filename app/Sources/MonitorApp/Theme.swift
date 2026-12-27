@@ -1,4 +1,5 @@
 import AppKit
+import MonitorKit
 import SwiftUI
 
 /// The colors and measures of the popover. Each color follows the system appearance.
@@ -20,7 +21,7 @@ enum Theme {
   static let unknown = secondary
 
   static let titleFont = Font.system(size: 11, weight: .semibold)
-  /// The space at the sides of the counts, the list and the footer.
+  /// The space at the sides of the popover's content.
   static let margin: CGFloat = 14
 
   private static func color(dark: Int, light: Int) -> Color {
@@ -39,19 +40,74 @@ struct Hairline: View {
   var body: some View { Theme.hairline.frame(height: 1) }
 }
 
+struct PanelSection<Header: View, Rows: View>: View {
+  @ViewBuilder let header: Header
+  @ViewBuilder let rows: Rows
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      header
+        .font(Theme.titleFont)
+        .foregroundStyle(Theme.secondary)
+        .padding(.horizontal, Theme.margin)
+        .padding(.bottom, 3)
+      rows
+    }
+    .padding(.top, 9)
+    .padding(.bottom, 6)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .overlay(alignment: .top) { Hairline() }
+  }
+}
+
+struct StatusStrip: View {
+  /// Oldest first.
+  let statuses: [ProbeStatus]
+  var barSize = CGSize(width: 4, height: 14)
+
+  var body: some View {
+    HStack(spacing: 2) {
+      ForEach(Array(statuses.enumerated()), id: \.offset) { _, status in
+        RoundedRectangle(cornerRadius: 1).fill(status.color)
+          .frame(width: barSize.width, height: barSize.height)
+      }
+    }
+    .accessibilityHidden(true)
+  }
+}
+
 struct PanelButtonStyle: ButtonStyle {
+  var isPrimary = false
+  var isLarge = false
   @Environment(\.isEnabled) private var isEnabled
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .font(.system(size: 12, weight: .medium))
-      .frame(minWidth: 14, minHeight: 16)
+      .font(.system(size: isLarge ? 13 : 12, weight: isPrimary || isLarge ? .semibold : .medium))
+      .foregroundStyle(isPrimary ? Theme.panel : Theme.primary)
+      .frame(minWidth: isLarge ? 16 : 14, minHeight: isLarge ? 22 : 16)
       .padding(.horizontal, 9)
       .padding(.vertical, 6)
-      .background(Theme.button, in: .rect(cornerRadius: 7))
+      .background(isPrimary ? Theme.primary : Theme.button, in: .rect(cornerRadius: 7))
       .contentShape(.rect)
       .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
   }
+}
+
+extension ProbeStatus {
+  var color: Color {
+    switch self {
+    case .critical: Theme.critical
+    case .warning: Theme.warning
+    case .attention: Theme.attention
+    case .ok: Theme.ok
+    case .unknown: Theme.unknown
+    }
+  }
+}
+
+extension Probe {
+  var color: Color { inactiveReason == nil ? (status ?? .unknown).color : Theme.unknown }
 }
 
 extension View {

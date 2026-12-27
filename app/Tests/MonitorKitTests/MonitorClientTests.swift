@@ -80,6 +80,14 @@ final class StubProtocol: URLProtocol {
     let results = try await client.results(probeID: 1, settings)
     #expect(results.map(\.status) == [.critical, .ok, .ok])
     #expect(results.first?.executedAt == Date(timeIntervalSince1970: 1_798_356_268))
+    #expect(
+      results.map(\.metrics) == [
+        Numbers([
+          "free_bytes": 78_383_153_152, "total_bytes": 530_428_461_056, "free_gb": 73,
+          "free_percent": 14.8,
+        ]),
+        Numbers(["free_bytes": 111_669_149_696]), nil,
+      ])
     let request = try #require(StubProtocol.requests.first)
     #expect(request.httpMethod == "GET")
     #expect(request.url?.absoluteString == "http://nas.local:8080/api/results/1")

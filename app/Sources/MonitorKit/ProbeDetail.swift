@@ -5,7 +5,8 @@ import Observation
 @MainActor @Observable public final class ProbeDetail {
   public enum History: Equatable, Sendable {
     case loading
-    case loaded([StatusRun])
+    /// The probe's last results, newest first.
+    case loaded([ProbeResult])
     case failed(String)
   }
 
@@ -58,7 +59,7 @@ import Observation
     let number = latestLoad
     let newHistory: History
     do throws(MonitorError) {
-      newHistory = .loaded(StatusRun.latest(in: try await results(probeID, settings), now: now()))
+      newHistory = .loaded(try await results(probeID, settings))
     } catch {
       newHistory = .failed("No history: \(error.title(host: settings.host))")
     }
