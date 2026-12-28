@@ -35,16 +35,16 @@ import Testing
       (["Min Free GB": 60, "Min Free Percent": 10], 60),
     ] as [([String: Double], Double?)])
   func findsTheMinimum(arguments: [String: Double], minimum: Double?) throws {
-    let disk = try #require(disk(free: [100], arguments: arguments))
-    #expect(disk.minimum == minimum.map { $0 * gigabyte })
+    let space = try #require(disk(free: [100], arguments: arguments))
+    #expect(space.minimum == minimum.map { $0 * gigabyte })
   }
 
   @Test(arguments: [(100.0, 0.8, "80%"), (600, 0, "0%"), (-1, 1, "100%")])
   func calculatesTheUsedShare(free: Double, share: Double, text: String) throws {
-    let disk = try #require(disk(free: [free], arguments: ["Min Free GB": 50]))
-    #expect(disk.usedShare == share)
-    #expect(disk.usedText == text)
-    #expect(disk.minimumShare == 0.9)
+    let space = try #require(disk(free: [free], arguments: ["Min Free GB": 50]))
+    #expect(space.usedShare == share)
+    #expect(space.usedText == text)
+    #expect(space.minimumShare == 0.9)
   }
 
   @Test func theTrendIncludesTheMinimum() throws {
