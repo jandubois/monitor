@@ -91,13 +91,23 @@ The `--callback-url` enables direct probe triggering. Without it, triggered runs
 
 ## Menu Bar App
 
-`app/` is a macOS app that shows the number of alarms and waiting items in the menu bar. Click it to see the list of probes, and click a probe to see its details, acknowledge its alarm, run it, or pause and resume it. The app needs macOS 26, and Xcode to build it.
+`app/` is a macOS app that shows the number of alarms and waiting items in the menu bar. Click it to see the list of probes, and click a probe to see its details, acknowledge its alarm, run it, or pause and resume it. The app needs macOS 26. Homebrew installs it on Macs with Apple silicon:
+
+```bash
+brew install --cask jandubois/tap/monitor-app
+```
+
+The app isn't notarized by Apple, so macOS blocks it when you first open it. After that, open System Settings > Privacy & Security and click Open Anyway. `brew upgrade` keeps this approval.
+
+To build the app yourself, you need Xcode:
 
 ```bash
 make install-app    # Installs ~/Applications/Monitor.app
 ```
 
-If several Macs share this folder, quit the app on all of them before you install an update. The app keeps its token in the keychain. After an update, macOS asks for the keychain password, because it treats the new build as a different app; choose Always Allow.
+If several Macs share this folder, quit the app on all of them before you install an update. If you also installed the app with Homebrew, keep only one of the two copies, because macOS treats both as the same app.
+
+The app keeps its token in the keychain. After an update, macOS asks for the keychain password, because it treats the new build as a different app; choose Always Allow.
 
 Enter the server's URL and its [limited token](docs/architecture.md#authentication) in the app's settings.
 
