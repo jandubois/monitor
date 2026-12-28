@@ -30,6 +30,7 @@ func TestLimitedToken(t *testing.T) {
 		"DELETE /api/probe-configs/{id}/acknowledge": "",
 		"PUT /api/incidents/{id}/acknowledge":        "",
 		"POST /api/probe-configs/{id}/run":           "",
+		"PUT /api/probe-configs/{id}/enabled":        `{"enabled": true}`,
 	}
 
 	// http.ServeMux can't list its patterns, so take them from the source.

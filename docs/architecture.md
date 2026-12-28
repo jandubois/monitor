@@ -243,7 +243,7 @@ The system uses separate tokens for users and watchers:
 
 **Limited user token** (`LIMITED_TOKEN` environment variable or `--limited-token`, optional)
 - For apps that shouldn't hold the admin token, which can create `command` probes and so run shell commands on the watchers
-- Can read probes, results, and watchers, acknowledge alarms, undo an acknowledgement, and run existing probes
+- Can read probes, results, and watchers, acknowledge alarms, undo an acknowledgement, and run, pause, or resume existing probes
 - Gets 403 from all other user endpoints
 - Must differ from `AUTH_TOKEN`, or the server refuses to start
 
@@ -290,7 +290,7 @@ GET    /api/probe-configs/{id}        # * Get config
 PUT    /api/probe-configs/{id}        # Update config
 DELETE /api/probe-configs/{id}        # Delete config
 POST   /api/probe-configs/{id}/run    # * Trigger run
-PUT    /api/probe-configs/{id}/enabled # Enable/disable
+PUT    /api/probe-configs/{id}/enabled # * Enable/disable (resume/pause)
 PUT    /api/probe-configs/{id}/acknowledge # * Acknowledge the current alarm
 DELETE /api/probe-configs/{id}/acknowledge # * Undo that acknowledgement
 GET    /api/probe-configs/{id}/incidents # * List the probe's latest 100 incidents, open and acknowledged
