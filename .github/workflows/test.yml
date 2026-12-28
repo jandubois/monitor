@@ -42,6 +42,27 @@ jobs:
       - name: Test the menu bar app
         run: make test-app
 
+      # The next three steps sign the app the way the release does, but with a
+      # throwaway certificate.
+      - name: Create a certificate
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -subj "/CN=Monitor CI" \
+            -addext "keyUsage=critical,digitalSignature" \
+            -addext "extendedKeyUsage=critical,codeSigning" \
+            -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/certificate.pem"
+          # macOS can't import a .p12 from a newer OpenSSL than its own.
+          /usr/bin/openssl pkcs12 -export -passout pass:throwaway \
+            -inkey "$RUNNER_TEMP/key.pem" -in "$RUNNER_TEMP/certificate.pem" \
+            -out "$RUNNER_TEMP/certificate.p12"
+          echo "APP_CERTIFICATE_P12=$(base64 -i "$RUNNER_TEMP/certificate.p12")" >> "$GITHUB_ENV"
+          echo "APP_CERTIFICATE_PASSWORD=throwaway" >> "$GITHUB_ENV"
+
+      - name: Import the certificate
+        run: scripts/import-app-certificate.sh
+
+      - name: Build and archive the menu bar app
+        run: make archive-app
+
   frontend:
     runs-on: ubuntu-latest
     steps:

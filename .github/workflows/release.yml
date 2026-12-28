@@ -175,35 +175,7 @@ jobs:
         env:
           APP_CERTIFICATE_P12: ${{ secrets.APP_CERTIFICATE_P12 }}
           APP_CERTIFICATE_PASSWORD: ${{ secrets.APP_CERTIFICATE_PASSWORD }}
-        run: |
-          if [[ -z $APP_CERTIFICATE_P12 || -z $APP_CERTIFICATE_PASSWORD ]]; then
-            echo "::error::Set the secrets APP_CERTIFICATE_P12 and APP_CERTIFICATE_PASSWORD"
-            exit 1
-          fi
-          CERTIFICATE="$RUNNER_TEMP/app-signing.p12"
-          KEYCHAIN="$RUNNER_TEMP/app-signing.keychain-db"
-          KEYCHAIN_PASSWORD=$(openssl rand -hex 32)
-
-          base64 --decode <<< "$APP_CERTIFICATE_P12" > "$CERTIFICATE"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          # Without options, this turns off the timeout that locks the keychain.
-          security set-keychain-settings "$KEYCHAIN"
-          security import "$CERTIFICATE" -k "$KEYCHAIN" -P "$APP_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-
-          # find-identity prints a list of all identities and a list of the valid
-          # ones, so the same identity can appear twice.
-          IDENTITY=$(security find-identity -p codesigning "$KEYCHAIN" |
-            awk '$1 ~ /^[0-9]+\)$/ { print $2 }' | sort -u)
-          if [[ ! $IDENTITY =~ ^[0-9A-F]{40}$ ]]; then
-            echo "::error::APP_CERTIFICATE_P12 must have exactly one code signing identity"
-            exit 1
-          fi
-
-          # Let codesign use the key without a password dialog.
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
-
-          echo "CODESIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
-          echo "CODESIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+        run: scripts/import-app-certificate.sh
 
       - name: Build and archive the app
         run: make archive-app APP_VERSION="${GITHUB_REF_NAME#v}"

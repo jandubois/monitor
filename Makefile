@@ -49,8 +49,6 @@ APP = build/$(APP_BUNDLE_NAME).app
 # signature or a self-signed certificate, macOS asks for the keychain password
 # after each update, because the keychain ties the token to one exact build.
 CODESIGN_IDENTITY ?= -
-# The keychain that has the certificate, if it isn't in the search list
-CODESIGN_KEYCHAIN ?=
 # CFBundleShortVersionString can contain only digits and periods. The release
 # workflow sets the version from the tag.
 APP_VERSION ?= 0.0.0
@@ -84,7 +82,7 @@ app app-bundle:
 		-e 's/@VERSION@/$(APP_VERSION)/g' -e 's/@BUILD_NUMBER@/$(APP_BUILD_NUMBER)/g' \
 		app/Info.plist.in > "$(APP)/Contents/Info.plist"
 	cp "$$(swift build --package-path app --configuration release --show-bin-path)/MonitorApp" "$(APP)/Contents/MacOS/"
-	codesign --force $(if $(CODESIGN_KEYCHAIN),--keychain "$(CODESIGN_KEYCHAIN)") --sign "$(CODESIGN_IDENTITY)" "$(APP)"
+	codesign --force --sign "$(CODESIGN_IDENTITY)" "$(APP)"
 	codesign --verify --deep --strict "$(APP)"
 
 install-app archive-app: APP_BUNDLE_ID = com.jandubois.monitor.app
