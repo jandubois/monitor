@@ -6,18 +6,15 @@ import Observation
 /// UserDefaults.
 @MainActor @Observable final class Preferences {
   private static let serverURLKey = "serverURL"
-  private static let pinnedKey = "pinnedProbes"
   private static let okFoldedKey = "okFolded"
   private static let notificationMemoryKey = "notificationMemory"
 
-  private(set) var pinned: Set<Int>
   /// Whether the section with the ok and inactive probes is collapsed to its title.
   var isOKFolded: Bool {
     didSet { UserDefaults.standard.set(isOKFolded, forKey: Self.okFoldedKey) }
   }
 
   init() {
-    pinned = Set(UserDefaults.standard.array(forKey: Self.pinnedKey) as? [Int] ?? [])
     isOKFolded = UserDefaults.standard.bool(forKey: Self.okFoldedKey)
   }
 
@@ -36,11 +33,6 @@ import Observation
       UserDefaults.standard.set(
         try? JSONEncoder().encode(newValue), forKey: Self.notificationMemoryKey)
     }
-  }
-
-  func setPinned(_ isPinned: Bool, probe: Probe) {
-    if isPinned { pinned.insert(probe.id) } else { pinned.remove(probe.id) }
-    UserDefaults.standard.set(pinned.sorted(), forKey: Self.pinnedKey)
   }
 
   /// Doesn't block the main thread, because the keychain can ask the user for its password.

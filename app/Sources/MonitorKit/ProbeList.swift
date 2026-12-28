@@ -36,11 +36,10 @@ public struct ProbeList: Sendable {
   public private(set) var alarms: [Probe] = []
   public private(set) var attention: [Probe] = []
   public private(set) var acknowledged: [Probe] = []
-  public private(set) var pinned: [Probe] = []
   public private(set) var ok: [Probe] = []
   public private(set) var inactive: [Inactive] = []
 
-  public init(_ probes: [Probe], pinned pinnedIDs: Set<Int> = []) {
+  public init(_ probes: [Probe]) {
     let byName = probes.sorted {
       let order = $0.name.localizedStandardCompare($1.name)
       return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
@@ -54,8 +53,6 @@ public struct ProbeList: Sendable {
         acknowledged.append(probe)
       } else if probe.status == .attention {
         attention.append(probe)
-      } else if pinnedIDs.contains(probe.id) {
-        pinned.append(probe)
       } else {
         ok.append(probe)
       }
@@ -74,7 +71,7 @@ public struct ProbeList: Sendable {
     switch count {
     case .alarms: alarmCount
     case .waiting: attentionCount
-    case .ok: ok.count + pinned.count
+    case .ok: ok.count
     case .muted: acknowledged.count + pausedCount
     }
   }
@@ -83,11 +80,10 @@ public struct ProbeList: Sendable {
 
   private var pausedCount: Int { inactive.count { $0.reason == .paused } }
 
-  /// Describes the `ok` and `inactive` groups, such as "5 ok, 3 paused". Pinned probes are ok too
-  /// but not in these groups, so the text is "5 more ok" if there are any.
+  /// Describes the `ok` and `inactive` groups, such as "5 ok, 3 paused".
   public var okTitle: String? {
     let parts = [
-      (ok.count, pinned.isEmpty ? "ok" : "more ok"), (pausedCount, "paused"),
+      (ok.count, "ok"), (pausedCount, "paused"),
       (inactive.count - pausedCount, "without results"),
     ]
     let text = parts.filter { $0.0 > 0 }.map { "\($0) \($1)" }.joined(separator: ", ")

@@ -4,25 +4,22 @@ import Testing
 
 @Suite struct ProbeListTests {
   @Test func groupsEveryProbeInTheServersAnswer() throws {
-    let list = ProbeList(try fixtureProbes(), pinned: [9, 1])
+    let list = ProbeList(try fixtureProbes())
     #expect(
       list.alarms.map(\.name) == ["Disk: / on laptop", "Release bot", "Git Lint: work", "Backup"])
     #expect(list.attention.map(\.name) == ["GitHub inbox"])
     #expect(list.acknowledged.map(\.name) == ["Git Lint: personal"])
-    #expect(list.pinned.map(\.name) == ["Nightly build"])
     #expect(
       list.ok.map(\.name) == [
-        "Certificates", "Disk: / on desktop", "Disk: /volume1", "Weekly report",
+        "Certificates", "Disk: / on desktop", "Disk: /volume1", "Nightly build", "Weekly report",
       ])
     #expect(list.inactive.map(\.probe.name) == ["Disk: / on parked", "Never ran", "Old check"])
     #expect(list.inactive.map(\.reason) == [.paused, .noResults, .paused])
     #expect(list.alarmCount == 4)
     #expect(list.attentionCount == 10)
     #expect(list.worstAlarm == .critical)
-    #expect(list.okTitle == "4 more ok, 2 paused, 1 without results")
+    #expect(list.okTitle == "5 ok, 2 paused, 1 without results")
     #expect(ProbeCount.allCases.map(list.count) == [4, 10, 5, 3])
-    let unpinned = ProbeList(try fixtureProbes())
-    #expect(unpinned.okTitle == "5 ok, 2 paused, 1 without results")
   }
 
   @Test func anOpenIncidentKeepsAProbeOutOfTheAcknowledgedGroup() {
@@ -38,12 +35,11 @@ import Testing
   }
 
   @Test func aDisabledProbeIsOnlyInactive() {
-    let list = ProbeList(
-      [
-        probe(1, enabled: false), probe(2, enabled: false, status: .attention),
-        probe(3, enabled: false, status: .warning, acknowledged: true),
-        probe(4, enabled: false, status: nil),
-      ], pinned: [1])
+    let list = ProbeList([
+      probe(1, enabled: false), probe(2, enabled: false, status: .attention),
+      probe(3, enabled: false, status: .warning, acknowledged: true),
+      probe(4, enabled: false, status: nil),
+    ])
     #expect(list.inactive.map(\.id) == [1, 2, 3, 4])
     #expect(list.inactive.allSatisfy { $0.reason == .paused })
     #expect(list.attentionCount == 0)

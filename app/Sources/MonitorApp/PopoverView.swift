@@ -15,7 +15,7 @@ struct PopoverView: View {
     VStack(alignment: .leading, spacing: 0) {
       if let probe = detail.probe, let settings = store.settings {
         ProbeDetailView(
-          probe: probe, detail: detail, preferences: preferences,
+          probe: probe, detail: detail,
           openInDashboard: { openDashboard(settings.dashboardURL(probeID: probe.id)) })
       } else {
         CountsBar(list: list)
@@ -31,7 +31,7 @@ struct PopoverView: View {
 
   private var list: ProbeList? {
     guard case .current(let probes, _) = store.state else { return nil }
-    return ProbeList(probes, pinned: preferences.pinned)
+    return ProbeList(probes)
   }
 
   @ViewBuilder private var content: some View {

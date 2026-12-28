@@ -23,13 +23,12 @@ struct ProbeListView: View {
           label: "Acknowledged, \(statusName(probe)): \(name(probe, with: probe.reason))",
           open: openProbe)
       }
-      section("Pinned", list.pinned) { okRow($0, prefix: "Pinned, ok") }
       if let title = list.okTitle {
         PanelSection {
           okHeader(title)
         } rows: {
           if !preferences.isOKFolded {
-            ForEach(list.ok) { okRow($0, prefix: "OK") }
+            ForEach(list.ok, content: okRow)
             ForEach(list.inactive) { inactive in
               let probe = inactive.probe
               ValueRow(
@@ -71,10 +70,10 @@ struct ProbeListView: View {
     .accessibilityValue(preferences.isOKFolded ? "collapsed" : "expanded")
   }
 
-  private func okRow(_ probe: Probe, prefix: String) -> some View {
+  private func okRow(_ probe: Probe) -> some View {
     ValueRow(
       probe: probe, color: Theme.ok, value: probe.summary,
-      label: "\(prefix): \(name(probe, with: probe.summary))", open: openProbe)
+      label: "OK: \(name(probe, with: probe.summary))", open: openProbe)
   }
 
   private func name(_ probe: Probe, with text: String?) -> String {

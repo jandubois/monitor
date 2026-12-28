@@ -4,7 +4,6 @@ import SwiftUI
 struct ProbeDetailView: View {
   let probe: Probe
   let detail: ProbeDetail
-  let preferences: Preferences
   let openInDashboard: () -> Void
 
   /// The history is out of date when either value changes.
@@ -56,28 +55,12 @@ struct ProbeDetailView: View {
       }
       .accessibilityLabel("Back to Probes")
       Spacer()
-      pinButton
     }
     .buttonStyle(.plain)
     .foregroundStyle(Theme.secondary)
     .padding(.horizontal, 10)
     .padding(.vertical, 9)
     .background(Theme.bar)
-  }
-
-  private var pinButton: some View {
-    let isPinned = preferences.pinned.contains(probe.id)
-    return Button {
-      preferences.setPinned(!isPinned, probe: probe)
-    } label: {
-      Image(systemName: isPinned ? "pin.fill" : "pin")
-        .foregroundStyle(isPinned ? Theme.primary : Theme.secondary)
-        .padding(4)
-        .contentShape(.rect)
-    }
-    .help(isPinned ? "Unpin" : "Show above the other ok probes")
-    .accessibilityLabel("Pin")
-    .accessibilityValue(isPinned ? "on" : "off")
   }
 
   private func header(latestRun: StatusRun?) -> some View {
