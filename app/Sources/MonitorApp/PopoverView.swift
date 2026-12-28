@@ -93,10 +93,12 @@ struct PopoverView: View {
       .accessibilityLabel("Refresh")
       Menu {
         Button("Settings…", action: openSettings)
+          .keyboardShortcut(",")
         Button(notifier.permission.quitTitle) { NSApp.terminate(nil) }
+          .keyboardShortcut("q")
           .disabled(!notifier.permission.canQuit)
       } label: {
-        Image(systemName: "slider.horizontal.3")
+        Image(systemName: "ellipsis.circle")
       }
       .menuIndicator(.hidden)
       .fixedSize()
