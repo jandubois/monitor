@@ -45,13 +45,13 @@ import Testing
       sleep: { [sleeps] in await sleeps.call($0) })
   }
 
-  @Test func pollsAtOnceAndEvery30Seconds() async throws {
+  @Test func pollsAtOnceAndEvery5Seconds() async throws {
     store.configure(.success(first))
     #expect(store.state == .connecting)
     try await fetches.answer(0, .success([probe(1)]))
     try await waitUntil { store.state == .current([probe(1)], date) }
     try await sleeps.answer(0, ())
-    #expect(sleeps.inputs == [.seconds(30)])
+    #expect(sleeps.inputs == [.seconds(5)])
     try await fetches.answer(1, .success([probe(2)]))
     try await waitUntil { store.state == .current([probe(2)], date) }
   }
@@ -121,6 +121,18 @@ import Testing
     try await fetches.answer(0, .failure(failure))
     // The poll goes to sleep once it has handled its answer.
     try await waitUntil { sleeps.inputs.count == 1 }
+    #expect(store.state == .current([probe(2)], date))
+  }
+
+  @Test func usesAnAnswerWhileANewerFetchIsWaiting() async throws {
+    store.configure(.success(first))
+    try await waitUntil { fetches.inputs.count == 1 }
+    let refresh = Task { await store.refresh() }
+    try await waitUntil { fetches.inputs.count == 2 }
+    try await fetches.answer(0, .success([probe(1)]))
+    try await waitUntil { store.state == .current([probe(1)], date) }
+    try await fetches.answer(1, .success([probe(2)]))
+    await refresh.value
     #expect(store.state == .current([probe(2)], date))
   }
 

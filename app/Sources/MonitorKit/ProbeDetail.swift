@@ -80,14 +80,23 @@ import Observation
     }
   }
 
-  /// Runs the probe and waits for a new result. A result is new if its time differs from the
-  /// previous result's, so this Mac's clock doesn't have to agree with the watcher's. But the
-  /// server stores times in whole seconds. If both results are from the same second, the new one
-  /// goes unnoticed, and the note says "No result yet".
+  /// Runs the probe and waits for a new result.
   public func run(_ probe: Probe) async {
-    let command = Command.run(probeID: probe.id)
+    await performAndWait(.run(probeID: probe.id), for: probe)
+  }
+
+  /// Resumes the paused probe. The server then runs it, so this waits for a new result too.
+  public func resume(_ probe: Probe) async {
+    await performAndWait(.setEnabled(probeID: probe.id, enabled: true), for: probe)
+  }
+
+  /// Sends a command that makes the server run the probe, and waits for a new result. A result is
+  /// new if its time differs from the previous result's, so this Mac's clock doesn't have to agree
+  /// with the watcher's. But the server stores times in whole seconds. If both results are from the
+  /// same second, the new one goes unnoticed, and the note says "No result yet".
+  private func performAndWait(_ command: Command, for probe: Probe) async {
     await perform(command) { settings throws(MonitorError) in
-      // The last poll may have missed a result, which would look like the result of this run.
+      // The last poll may have missed a result, which would look like the result of this command.
       await self.store.refresh()
       let previous = (self.store.probe(probe.id) ?? probe).lastExecutedAt
       try await self.send(command, settings)
@@ -96,7 +105,11 @@ import Observation
         try? await self.sleep(.seconds(1))
         guard self.store.settings == settings else { return nil }
         await self.store.refresh()
-        if let last = self.store.probe(probe.id)?.lastExecutedAt, last != previous { return nil }
+        if let current = self.store.probe(probe.id) {
+          // The user may have paused the probe in the meantime.
+          guard current.enabled else { return nil }
+          if let last = current.lastExecutedAt, last != previous { return nil }
+        }
       } while self.now() < deadline
       return "No result yet"
     }

@@ -29,6 +29,8 @@ public enum MonitorError: Error, Equatable, Sendable {
 /// What the user can tell the server to do.
 public enum Command: Hashable, Sendable {
   case run(probeID: Int)
+  /// Pauses or resumes the probe. Resuming a probe also runs it.
+  case setEnabled(probeID: Int, enabled: Bool)
   /// The status is the `conditionStatus` that the user saw.
   case acknowledge(probeID: Int, status: ProbeStatus)
   case undoAcknowledgement(probeID: Int)
@@ -37,7 +39,7 @@ public enum Command: Hashable, Sendable {
   fileprivate var method: String {
     switch self {
     case .run: "POST"
-    case .acknowledge, .acknowledgeIncident: "PUT"
+    case .setEnabled, .acknowledge, .acknowledgeIncident: "PUT"
     case .undoAcknowledgement: "DELETE"
     }
   }
@@ -45,6 +47,7 @@ public enum Command: Hashable, Sendable {
   fileprivate var path: String {
     switch self {
     case .run(let id): "api/probe-configs/\(id)/run"
+    case .setEnabled(let id, _): "api/probe-configs/\(id)/enabled"
     case .acknowledge(let id, _), .undoAcknowledgement(let id):
       "api/probe-configs/\(id)/acknowledge"
     case .acknowledgeIncident(let id): "api/incidents/\(id)/acknowledge"
@@ -52,8 +55,11 @@ public enum Command: Hashable, Sendable {
   }
 
   fileprivate var body: Data? {
-    guard case .acknowledge(_, let status) = self else { return nil }
-    return Data(#"{"status":"\#(status.rawValue)"}"#.utf8)
+    switch self {
+    case .setEnabled(_, let enabled): Data(#"{"enabled":\#(enabled)}"#.utf8)
+    case .acknowledge(_, let status): Data(#"{"status":"\#(status.rawValue)"}"#.utf8)
+    case .run, .undoAcknowledgement, .acknowledgeIncident: nil
+    }
   }
 }
 

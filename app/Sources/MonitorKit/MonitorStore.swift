@@ -22,8 +22,10 @@ import Observation
   @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
   @ObservationIgnored private var polling: Task<Void, Never>?
   @ObservationIgnored private var lastUpdate: Date?
-  /// The number of the latest fetch. Answers to all earlier ones are dropped.
   @ObservationIgnored private var latestFetch = 0
+  /// The latest fetch that is done or no longer wanted. If an answer to it or to an earlier fetch
+  /// still arrives, it is dropped.
+  @ObservationIgnored private var lastFinishedFetch = 0
 
   public init(
     fetch: @escaping Fetch,
@@ -60,6 +62,8 @@ import Observation
     restartPolling()
   }
 
+  /// Fetches the probes. Afterwards the state comes from this fetch or a later one, unless the
+  /// settings have changed or the Mac woke in the meantime.
   public func refresh() async {
     guard let settings else { return }
     latestFetch += 1
@@ -71,21 +75,22 @@ import Observation
     } catch {
       newState = .unreachable(error, lastUpdate: lastUpdate)
     }
-    guard number == latestFetch else { return }
+    guard number > lastFinishedFetch else { return }
+    lastFinishedFetch = number
     if case .current(_, let date) = newState { lastUpdate = date }
     state = newState
   }
 
   private func restartPolling() {
     // The new task fetches only when it runs, and an old answer could arrive before that.
-    latestFetch += 1
+    lastFinishedFetch = latestFetch
     polling?.cancel()
     polling = nil
     guard settings != nil else { return }
     polling = Task { [weak self, sleep] in
       while !Task.isCancelled {
         await self?.refresh()
-        try? await sleep(.seconds(30))
+        try? await sleep(.seconds(5))
       }
     }
   }

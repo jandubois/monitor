@@ -238,17 +238,31 @@ struct ProbeDetailView: View {
           actionLabel("Undo", symbol: "arrow.uturn.backward")
         }
       }
-      let isRunning = detail.isPerforming(.run(probeID: probe.id))
+      // The title changes to "Run now" as soon as a resumed probe is enabled, but the resume
+      // command lasts until the new result arrives. So check both commands.
+      let isRunning =
+        detail.isPerforming(.run(probeID: probe.id))
+        || detail.isPerforming(.setEnabled(probeID: probe.id, enabled: true))
+      let title = probe.enabled ? "Run now" : "Resume"
       Button {
-        Task { await detail.run(probe) }
+        Task {
+          if probe.enabled { await detail.run(probe) } else { await detail.resume(probe) }
+        }
       } label: {
-        actionLabel("Run now", symbol: "play")
+        actionLabel(title, symbol: "play")
           .opacity(isRunning ? 0 : 1)
           .overlay { if isRunning { ProgressView().controlSize(.mini) } }
       }
-      .disabled(!probe.enabled || isRunning)
-      .accessibilityLabel("Run now")
+      .disabled(isRunning)
+      .accessibilityLabel(title)
       .accessibilityValue(isRunning ? "running" : "")
+      if probe.enabled {
+        CommandButton(
+          label: "Pause", command: .setEnabled(probeID: probe.id, enabled: false), detail: detail
+        ) {
+          Image(systemName: "pause")
+        }
+      }
       Button(action: openInDashboard) { Image(systemName: "arrow.up.right") }
         .help("Open in dashboard")
         .accessibilityLabel("Open in dashboard")

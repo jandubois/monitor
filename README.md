@@ -91,7 +91,7 @@ The `--callback-url` enables direct probe triggering. Without it, triggered runs
 
 ## Menu Bar App
 
-`app/` is a macOS app that shows the number of alarms and waiting items in the menu bar. Click it to see the list of probes, and click a probe to see its details, acknowledge its alarm or run it. The app needs macOS 26, and Xcode to build it.
+`app/` is a macOS app that shows the number of alarms and waiting items in the menu bar. Click it to see the list of probes, and click a probe to see its details, acknowledge its alarm, run it, or pause and resume it. The app needs macOS 26, and Xcode to build it.
 
 ```bash
 make install-app    # Installs ~/Applications/Monitor.app

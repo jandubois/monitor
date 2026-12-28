@@ -71,6 +71,8 @@ import SwiftUI
   func showPopover(probeID: Int?) {
     guard let button = item?.button else { return }
     detail.select(probeID)
+    // The last poll can be several seconds old.
+    Task { await store.refresh() }
     Task { await notifier.readPermission() }
     // A new view starts at the top of the list.
     let content = NSHostingController(

@@ -125,6 +125,44 @@ import Testing
     #expect(detail.note == nil)
   }
 
+  @Test func resumingLastsUntilANewResultArrives() async throws {
+    let command = Command.setEnabled(probeID: 1, enabled: true)
+    let paused = probe(1, enabled: false, lastRun: start)
+    let task = Task { await detail.resume(paused) }
+    try await fetches.answer(1, .success([paused]))
+    try await commands.answer(0, .success(()))
+    try await sleeps.answer(0, ())
+    try await fetches.answer(2, .success([probe(1, lastRun: start)]))
+    try await waitUntil { sleeps.inputs.count == 2 }
+    #expect(detail.probe?.enabled == true)
+    #expect(detail.isPerforming(command))
+    try await sleeps.answer(1, ())
+    try await fetches.answer(3, .success([probe(1, lastRun: start + 90)]))
+    await task.value
+    #expect(!detail.isPerforming(command))
+    #expect(commands.inputs == [command])
+  }
+
+  @Test func pausingEndsTheWaitForAResult() async throws {
+    let task = Task { await detail.run(alarm) }
+    try await fetches.answer(1, .success([alarm]))
+    try await commands.answer(0, .success(()))
+    try await sleeps.answer(0, ())
+    try await fetches.answer(2, .success([probe(1, enabled: false, lastRun: start)]))
+    await task.value
+    #expect(detail.note == nil)
+  }
+
+  @Test func pausesAndRefreshes() async throws {
+    let command = Command.setEnabled(probeID: 1, enabled: false)
+    let task = Task { await detail.perform(command) }
+    try await commands.answer(0, .success(()))
+    try await fetches.answer(1, .success([probe(1, enabled: false)]))
+    await task.value
+    #expect(commands.inputs == [command])
+    #expect(detail.probe?.enabled == false)
+  }
+
   @Test func givesUpOnARunAfterTheTimeoutPlusTenSeconds() async throws {
     let task = Task { await detail.run(alarm) }
     try await fetches.answer(1, .success([alarm]))

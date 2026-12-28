@@ -96,6 +96,14 @@ final class StubProtocol: URLProtocol {
   @Test(arguments: [
     (Command.run(probeID: 4), "POST", "probe-configs/4/run", nil),
     (
+      .setEnabled(probeID: 4, enabled: true), "PUT", "probe-configs/4/enabled",
+      #"{"enabled":true}"#
+    ),
+    (
+      .setEnabled(probeID: 4, enabled: false), "PUT", "probe-configs/4/enabled",
+      #"{"enabled":false}"#
+    ),
+    (
       .acknowledge(probeID: 4, status: .critical), "PUT", "probe-configs/4/acknowledge",
       #"{"status":"critical"}"#
     ),
