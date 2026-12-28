@@ -70,6 +70,19 @@ func TestRunWithMinFreeGB(t *testing.T) {
 	}
 }
 
+func TestMinFreeGBIsInUnitsOf1000Cubed(t *testing.T) {
+	free, ok := Run("/", 0, 0).Metrics["free_bytes"].(uint64)
+	if !ok {
+		t.Fatal("expected free_bytes to be a uint64")
+	}
+	// This minimum is 3% below the free space. If the probe counted 1024^3 bytes as a gigabyte,
+	// the free space would be below the minimum.
+	minFreeGB := float64(free) / 1e9 * 0.97
+	if result := Run("/", minFreeGB, 0); result.Status != probe.StatusOK {
+		t.Errorf("expected status %q, got %q: %s", probe.StatusOK, result.Status, result.Message)
+	}
+}
+
 func TestRunWithMinFreePercent(t *testing.T) {
 	// Test with impossibly high threshold - should fail
 	result := Run("/", 0, 100.1) // More than 100%

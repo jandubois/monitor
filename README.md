@@ -57,7 +57,7 @@ When executed, probes return JSON with status, message, and optional metrics:
 $ ./probes/disk-space/disk-space --path / --min-free-gb 10
 {
   "status": "ok",
-  "message": "202.6GB free on / (89.4%)",
+  "message": "217.5 GB free on / (89.4%)",
   "metrics": {"free_bytes": 217538662400, "free_percent": 89.4}
 }
 ```

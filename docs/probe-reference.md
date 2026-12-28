@@ -24,7 +24,7 @@ Check available disk space on a filesystem path.
 | Parameter | Required | Default | Description |
 |-----------|----------|---------|-------------|
 | `path` | Yes | — | Filesystem path to check |
-| `min_free_gb` | No | 10 | Alert if free space falls below this (GB) |
+| `min_free_gb` | No | 10 | Alert if free space falls below this (1 GB = 1,000,000,000 bytes) |
 | `min_free_percent` | No | 0 | Alert if free percentage falls below this |
 
 The probe returns `critical` if either threshold is breached.

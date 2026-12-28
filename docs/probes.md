@@ -154,8 +154,8 @@ Probes output JSON to stdout:
 ```json
 {
   "status": "ok",
-  "summary": "202.6 GB free (89%)",
-  "message": "202.6 GB free on / (89.4%)",
+  "summary": "217.5 GB free (89%)",
+  "message": "217.5 GB free on / (89.4%)",
   "metrics": {
     "free_bytes": 217538662400,
     "free_percent": 89.4

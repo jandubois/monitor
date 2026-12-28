@@ -79,16 +79,15 @@ public struct DiskSpace: Equatable, Sendable {
   }
 }
 
-/// The disk-space probe also counts 1024 * 1024 * 1024 bytes as a gigabyte when it checks the
-/// minimum. But the free space in the built-in probe's messages is in units of 1000 * 1000 * 1000
-/// bytes, so the number there is higher.
-private let gigabyte = 1_073_741_824.0
+/// This must be the unit in which the disk-space probe checks the minimum. Otherwise the gauge
+/// shows the minimum in the wrong place.
+private let gigabyte = 1e9
 
 /// The size in gigabytes or terabytes, such as "8.2 GB". It has a decimal point in every locale,
 /// as in the probe's own messages.
 public func sizeText(_ bytes: Double) -> String {
   let isLarge = bytes >= 1000 * gigabyte
-  let amount = bytes / (isLarge ? 1024 * gigabyte : gigabyte)
+  let amount = bytes / (isLarge ? 1000 * gigabyte : gigabyte)
   let digits = amount.formatted(
     .number.precision(.fractionLength(0...(amount < 100 ? 1 : 0)))
       .locale(Locale(identifier: "en_US")))

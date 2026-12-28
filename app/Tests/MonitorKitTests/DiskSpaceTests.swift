@@ -4,7 +4,7 @@ import Testing
 @testable import MonitorKit
 
 @Suite struct DiskSpaceTests {
-  let gigabyte = 1_073_741_824.0
+  let gigabyte = 1e9
   let now = Date(timeIntervalSince1970: 1_000_000)
 
   func disk(
@@ -70,7 +70,7 @@ import Testing
 
   @Test(arguments: [
     (0.0, "0 GB"), (8.2, "8.2 GB"), (20, "20 GB"), (494.4, "494 GB"), (999, "999 GB"),
-    (3686.4, "3.6 TB"),
+    (3686.4, "3.7 TB"),
   ])
   func writesASize(gigabytes: Double, text: String) {
     #expect(sizeText(gigabytes * gigabyte) == text)

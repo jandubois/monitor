@@ -44,7 +44,7 @@ func incident(_ id: Int, _ summary: String = "Incident", url: String? = nil) -> 
 
 /// A result of the disk-space probe with sizes in gigabytes.
 func diskResult(free: Double, size: Double, at date: Date) -> ProbeResult {
-  let gigabyte = 1_073_741_824.0
+  let gigabyte = 1e9
   return ProbeResult(
     status: .ok, executedAt: date,
     metrics: Numbers(["free_bytes": free * gigabyte, "total_bytes": size * gigabyte]))

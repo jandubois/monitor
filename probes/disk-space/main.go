@@ -124,7 +124,7 @@ func checkDiskSpace(path string, minFreeGB, minFreePercent float64) {
 
 	freeBytes := stat.Bavail * uint64(stat.Bsize)
 	totalBytes := stat.Blocks * uint64(stat.Bsize)
-	freeGB := float64(freeBytes) / (1024 * 1024 * 1024)
+	freeGB := float64(freeBytes) / 1e9
 	freePercent := float64(freeBytes) / float64(totalBytes) * 100
 
 	status := "ok"

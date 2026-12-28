@@ -200,7 +200,7 @@ PROBE_PATH=/volume1 PROBE_MIN_FREE_GB=100 disk-space
 ```json
 {
   "status": "ok",
-  "message": "532 GB free on /volume1 (53%)",
+  "message": "571 GB free on /volume1 (53%)",
   "metrics": {"free_bytes": 571230126080, "free_percent": 53.0},
   "data": {"filesystem": "ext4"},
   "next_run": "2024-01-19T06:00:00Z"
