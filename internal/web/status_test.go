@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,40 @@ func TestRequestedRunEndsOverdueAcknowledgement(t *testing.T) {
 	a.acknowledge(t, "critical")
 	a.expectStatus(t, http.StatusOK, "POST", "/api/probe-configs/1/run", "")
 	a.expectState(t, "status=critical condition_status=critical acknowledged=true")
+}
+
+// The watcher accepts a requested run, so triggerProbe doesn't make the probe due.
+// Resuming the probe has to do that.
+func TestResumedProbeIsNotOverdue(t *testing.T) {
+	watcher := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer watcher.Close()
+
+	for _, tt := range []struct {
+		path, body string
+		wantCode   int
+	}{
+		{"/api/probe-configs/1/enabled", `{"enabled": true}`, http.StatusOK},
+		{"/api/probe-configs/1", `{"watcher_id": 1, "name": "p", "enabled": true, "interval": "1h", "timeout_seconds": 60}`, http.StatusNoContent},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			a := newAPITest(t)
+			a.exec(t, `UPDATE watchers SET callback_url = '`+watcher.URL+`'`)
+			a.pushResult(t, 0, "ok", "null")
+			a.setLate(t, 120)
+			a.acknowledge(t, "critical")
+			a.exec(t, `UPDATE probe_configs SET enabled = 0`)
+			a.expectStatus(t, tt.wantCode, "PUT", tt.path, tt.body)
+			a.expectState(t, "status=ok condition_status=ok")
+
+			// The acknowledgement of the old overdue status has ended.
+			a.setLate(t, 120)
+			a.expectState(t, "status=critical condition_status=critical overdue=true alarm=true")
+
+			// The probe is already enabled, so it stays overdue.
+			a.expectStatus(t, tt.wantCode, "PUT", tt.path, tt.body)
+			a.expectState(t, "status=critical condition_status=critical overdue=true alarm=true")
+		})
+	}
 }
 
 func TestAcknowledgedConditionWithOpenIncident(t *testing.T) {

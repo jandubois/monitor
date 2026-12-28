@@ -781,6 +781,11 @@ func (s *Server) handleUpdateProbeConfig(w http.ResponseWriter, r *http.Request)
 	enabledInt := 0
 	if req.Enabled {
 		enabledInt = 1
+		// See handleSetProbeEnabled.
+		if err := s.makeProbeDue(ctx, id, false); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	argumentsJSON, _ := json.Marshal(req.Arguments)
@@ -1084,15 +1089,20 @@ func (s *Server) triggerProbe(ctx context.Context, id int) (bool, error) {
 		slog.Warn("failed to trigger watcher directly, falling back to poll", "error", err)
 	}
 
-	// This update makes the probe due now, so if it was overdue, it isn't any more,
-	// and its status is that of the last result again. An acknowledgement of any
-	// other status ends.
-	_, err = s.db.DB().ExecContext(ctx, `
+	return false, s.makeProbeDue(ctx, id, true)
+}
+
+// makeProbeDue makes the probe due now, unless its enabled state differs from the
+// enabled argument.
+func (s *Server) makeProbeDue(ctx context.Context, id int, enabled bool) error {
+	// A probe that is due now isn't overdue, so its status is that of the last
+	// result. An acknowledgement of any other status ends.
+	_, err := s.db.DB().ExecContext(ctx, `
 		UPDATE probe_configs AS pc SET next_run_at = datetime('now'),
 			acknowledged_status = CASE WHEN acknowledged_status = `+lastStatusQuery+` THEN acknowledged_status END
-		WHERE pc.id = ?
-	`, id)
-	return false, err
+		WHERE pc.id = ? AND pc.enabled = ?
+	`, id, enabled)
+	return err
 }
 
 // watcherClient sends requests to watchers. A user waits for the answer, so it
@@ -1154,6 +1164,13 @@ func (s *Server) handleSetProbeEnabled(w http.ResponseWriter, r *http.Request) {
 	enabledInt := 0
 	if req.Enabled {
 		enabledInt = 1
+		// A paused probe keeps its old next_run_at, so it could be overdue as soon as
+		// it is enabled. Make it due first, because a client can fetch the status
+		// between the two updates.
+		if err := s.makeProbeDue(ctx, id, false); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	// Update enabled state
