@@ -3,6 +3,8 @@
 # Setup:
 #   mkdir -p /path/to/data/secrets
 #   echo "your-auth-token" > /path/to/data/secrets/auth_token
+#   # Optional, for apps such as the menu bar app:
+#   echo "your-limited-token" > /path/to/data/secrets/limited_token
 #
 # Usage:
 #   DATA_DIR=/path/to/data docker compose -f docker-compose.prod.yml up -d
@@ -21,7 +23,7 @@ services:
 
   web:
     image: ghcr.io/jandubois/monitor:latest
-    entrypoint: ["sh", "-c", "AUTH_TOKEN=$$(cat /secrets/auth_token) exec /app/monitor web --name=${NAME:-nas}"]
+    entrypoint: ["sh", "-c", "AUTH_TOKEN=$$(cat /secrets/auth_token) LIMITED_TOKEN=$$(cat /secrets/limited_token 2>/dev/null) exec /app/monitor web --name=${NAME:-nas}"]
     restart: unless-stopped
     ports:
       - "8080:8080"
