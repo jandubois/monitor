@@ -34,6 +34,15 @@ import SwiftUI
     popover.behavior = .transient
     // Extends the view's background into the arrow, which is glass otherwise.
     popover.hasFullSizeContent = true
+    // macOS closes a transient popover on a click in another app, but stops doing so once a menu in
+    // the popover has been opened, until the popover is shown again. So close it here too. This
+    // handler doesn't get clicks in our own app, so a click in the popover doesn't close it. The
+    // handler is never removed, because the popover is needed as long as the app runs.
+    _ = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+      [weak self] _ in
+      guard let self, popover.isShown else { return }
+      popover.performClose(nil)
+    }
 
     updates = Task { [weak self, store] in
       for await _ in Observations({ store.state }) { self?.update() }
@@ -92,7 +101,7 @@ import SwiftUI
         }))
     content.sizingOptions = .preferredContentSize
     popover.contentViewController = content
-    // Only an active app's popover gets key presses and closes on a click elsewhere.
+    // Only an active app's popover gets key presses.
     NSApp.activate()
     // Call this even if `isShown` is true. A click on a notification can close an open popover, and
     // `isShown` stays true until the popover has closed.
