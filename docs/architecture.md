@@ -216,7 +216,7 @@ PROBE_PATH=/volume1 PROBE_MIN_FREE_GB=100 disk-space
 
 A result can also list `incidents`, which stay open until the user acknowledges them. See [Incidents](probes.md#incidents).
 
-**Available probes:** disk-space, command, github, rd-releases, debug
+**Available probes:** disk-space, command, github, github-attention, rd-releases, debug
 
 ### Web Frontend
 

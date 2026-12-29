@@ -137,6 +137,43 @@ Requires a GitHub token via `GH_TOKEN` or `GITHUB_TOKEN` environment variable.
 
 ---
 
+## github-attention
+
+**Default interval:** 15m
+
+List open GitHub pull requests that need your review, and your own that have a merge conflict.
+
+The probe reports `attention` if it finds any, and `ok` otherwise. If it can't get a token or a request to GitHub fails, it reports `unknown`. It includes drafts, but leaves out review requests that went only to one of your teams.
+
+If GitHub hasn't finished checking one of your pull requests for conflicts, the probe lists it separately and doesn't count it.
+
+Requires a GitHub token. Without `token_command`, the probe uses the `GH_TOKEN` or `GITHUB_TOKEN` environment variable, or the output of `gh auth token`. A watcher that runs as a LaunchAgent usually doesn't have these variables and can't find `gh`, so set `token_command` for it.
+
+### Parameters
+
+| Parameter | Required | Default | Description |
+|-----------|----------|---------|-------------|
+| `token_command` | No | — | Shell command that prints a GitHub token |
+
+### Example
+
+```json
+{
+  "token_command": "/opt/homebrew/bin/gh auth token"
+}
+```
+
+### Metrics
+
+| Metric | Unit | Description |
+|--------|------|-------------|
+| `attention_count` | count | Sum of `review_requests` and `conflicts` |
+| `review_requests` | count | Pull requests that need your review |
+| `conflicts` | count | Your pull requests with a conflict |
+| `unknown_mergeable` | count | Your pull requests that GitHub hasn't checked for conflicts |
+
+---
+
 ## rd-releases
 
 **Default interval:** 6h

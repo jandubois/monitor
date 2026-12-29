@@ -14,6 +14,7 @@ import (
 	"github.com/jandubois/monitor/internal/probes/debug"
 	"github.com/jandubois/monitor/internal/probes/diskspace"
 	"github.com/jandubois/monitor/internal/probes/github"
+	"github.com/jandubois/monitor/internal/probes/githubattention"
 	"github.com/spf13/cobra"
 )
 
@@ -79,6 +80,23 @@ var githubCmd = &cobra.Command{
 	},
 }
 
+// github-attention probe
+var githubAttentionCmd = &cobra.Command{
+	Use:   githubattention.Name,
+	Short: "List GitHub review requests and your own PRs with merge conflicts",
+	Run: func(cmd *cobra.Command, args []string) {
+		tokenCommand, _ := cmd.Flags().GetString("token-command")
+
+		token := ""
+		if tokenCommand == "" {
+			token = getGitHubToken()
+		}
+
+		result := githubattention.Run(token, tokenCommand)
+		outputResult(result)
+	},
+}
+
 func init() {
 	// Add flags to root
 	rootCmd.Flags().BoolP("version", "v", false, "Print version and exit")
@@ -102,10 +120,12 @@ func init() {
 	commandCmd.GroupID = probeGroupID
 	debugCmd.GroupID = probeGroupID
 	githubCmd.GroupID = probeGroupID
+	githubAttentionCmd.GroupID = probeGroupID
 	rootCmd.AddCommand(diskSpaceCmd)
 	rootCmd.AddCommand(commandCmd)
 	rootCmd.AddCommand(debugCmd)
 	rootCmd.AddCommand(githubCmd)
+	rootCmd.AddCommand(githubAttentionCmd)
 
 	// disk-space flags
 	diskSpaceCmd.Flags().String("path", "", "Path to check")
@@ -131,6 +151,8 @@ func init() {
 	githubCmd.Flags().Int("min-files", 0, "Minimum changed files (0 to disable)")
 	githubCmd.Flags().Int("min-additions", 0, "Minimum added lines (0 to disable)")
 
+	// github-attention flags
+	githubAttentionCmd.Flags().String("token-command", "", "Shell command that prints a GitHub token (default: GH_TOKEN, GITHUB_TOKEN, or 'gh auth token')")
 }
 
 func printDescriptions() {
