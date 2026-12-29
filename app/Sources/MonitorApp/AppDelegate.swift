@@ -16,7 +16,8 @@ import MonitorKit
     notifier = Notifier(store: store, preferences: preferences)
     statusItem = StatusItem(
       store: store,
-      detail: ProbeDetail(store: store, send: client.send, results: client.results),
+      detail: ProbeDetail(
+        store: store, send: client.send, results: client.results, statusRuns: client.statusRuns),
       preferences: preferences, notifier: notifier, openSettings: settingsWindow.show)
   }
 

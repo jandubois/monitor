@@ -13,8 +13,7 @@ struct ProbeDetailView: View {
   }
 
   var body: some View {
-    let results = loadedResults
-    let runs = StatusRun.latest(in: results, now: .now)
+    let (results, runs) = loadedHistory
     bar
     header(latestRun: runs.first)
     ScrollsIfTooHigh {
@@ -35,9 +34,9 @@ struct ProbeDetailView: View {
     footer
   }
 
-  /// The probe's last results, newest first. Empty until they have loaded.
-  private var loadedResults: [ProbeResult] {
-    if case .loaded(let results) = detail.history { results } else { [] }
+  /// The probe's last results and status runs, newest first. Empty until they have loaded.
+  private var loadedHistory: ([ProbeResult], [StatusRun]) {
+    if case .loaded(let results, let runs) = detail.history { (results, runs) } else { ([], []) }
   }
 
   private var bar: some View {

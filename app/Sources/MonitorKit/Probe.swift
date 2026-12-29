@@ -22,9 +22,6 @@ public struct ProbeResult: Decodable, Equatable, Sendable {
   public let status: ProbeStatus
   public let executedAt: Date
   let metrics: Numbers?
-
-  /// The server returns at most this many results.
-  static let limit = 100
 }
 
 /// A probe as `GET /api/probe-configs` returns it. See "User API" in docs/architecture.md.

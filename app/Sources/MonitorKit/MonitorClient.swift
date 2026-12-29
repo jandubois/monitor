@@ -89,6 +89,13 @@ public final class MonitorClient: Sendable {
     try await read("api/results/\(probeID)", settings)
   }
 
+  /// Returns the probe's five newest status runs, newest first.
+  public func statusRuns(
+    probeID: Int, _ settings: ServerSettings
+  ) async throws(MonitorError) -> [StatusRun] {
+    try await read("api/results/\(probeID)/changes", settings)
+  }
+
   public func send(_ command: Command, _ settings: ServerSettings) async throws(MonitorError) {
     _ = try await answer(command.method, command.path, body: command.body, settings)
   }

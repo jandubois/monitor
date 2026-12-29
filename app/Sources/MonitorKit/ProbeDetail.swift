@@ -5,15 +5,15 @@ import Observation
 @MainActor @Observable public final class ProbeDetail {
   public enum History: Equatable, Sendable {
     case loading
-    /// The probe's last results, newest first.
-    case loaded([ProbeResult])
+    /// The probe's last results and status runs, newest first.
+    case loaded([ProbeResult], [StatusRun])
     case failed(String)
   }
 
   public typealias Send =
     @Sendable (Command, ServerSettings) async throws(MonitorError) -> Void
-  public typealias Results =
-    @Sendable (_ probeID: Int, ServerSettings) async throws(MonitorError) -> [ProbeResult]
+  public typealias Load<Answer> =
+    @Sendable (_ probeID: Int, ServerSettings) async throws(MonitorError) -> Answer
 
   /// Nil if no probe is selected.
   public private(set) var probeID: Int?
@@ -25,20 +25,23 @@ import Observation
 
   @ObservationIgnored private let store: MonitorStore
   @ObservationIgnored private let send: Send
-  @ObservationIgnored private let results: Results
+  @ObservationIgnored private let results: Load<[ProbeResult]>
+  @ObservationIgnored private let statusRuns: Load<[StatusRun]>
   @ObservationIgnored private let now: () -> Date
   @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
   /// The number of the latest load. Answers to all earlier ones are dropped.
   @ObservationIgnored private var latestLoad = 0
 
   public init(
-    store: MonitorStore, send: @escaping Send, results: @escaping Results,
+    store: MonitorStore, send: @escaping Send, results: @escaping Load<[ProbeResult]>,
+    statusRuns: @escaping Load<[StatusRun]>,
     now: @escaping () -> Date = { .now },
     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
   ) {
     self.store = store
     self.send = send
     self.results = results
+    self.statusRuns = statusRuns
     self.now = now
     self.sleep = sleep
   }
@@ -58,9 +61,11 @@ import Observation
     guard let probeID, let settings = store.settings else { return }
     latestLoad += 1
     let number = latestLoad
+    async let newResults = Self.answer(of: results, probeID, settings)
+    async let newRuns = Self.answer(of: statusRuns, probeID, settings)
     let newHistory: History
     do throws(MonitorError) {
-      newHistory = .loaded(try await results(probeID, settings))
+      newHistory = .loaded(try await newResults.get(), try await newRuns.get())
     } catch {
       newHistory = .failed("No history: \(error.title(host: settings.host))")
     }
@@ -68,6 +73,17 @@ import Observation
     // history again.
     guard number == latestLoad, !Task.isCancelled else { return }
     history = newHistory
+  }
+
+  /// Returns the answer or the error. An `async let` that throws would lose the error's type.
+  private nonisolated static func answer<Answer>(
+    of load: Load<Answer>, _ probeID: Int, _ settings: ServerSettings
+  ) async -> Result<Answer, MonitorError> {
+    do throws(MonitorError) {
+      return .success(try await load(probeID, settings))
+    } catch {
+      return .failure(error)
+    }
   }
 
   public func isPerforming(_ command: Command) -> Bool { performing.contains(command) }

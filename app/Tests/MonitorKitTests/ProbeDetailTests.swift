@@ -8,6 +8,7 @@ import Testing
   let fetches = Pending<ServerSettings, Result<[Probe], MonitorError>>()
   let commands = Pending<Command, Result<Void, MonitorError>>()
   let loads = Pending<Int, Result<[ProbeResult], MonitorError>>()
+  let runLoads = Pending<Int, Result<[StatusRun], MonitorError>>()
   let sleeps = Pending<Duration, Void>()
   let clock = Clock()
   let store: MonitorStore
@@ -30,6 +31,9 @@ import Testing
         try await commands.call(command).get()
       },
       results: { [loads] id, _ async throws(MonitorError) in try await loads.call(id).get() },
+      statusRuns: { [runLoads] id, _ async throws(MonitorError) in
+        try await runLoads.call(id).get()
+      },
       now: { [clock] in clock.now },
       sleep: { [sleeps] in await sleeps.call($0) })
     store.configure(.success(settings))
@@ -219,17 +223,24 @@ import Testing
     #expect(detail.history == .loading)
     let task = Task { await detail.loadHistory() }
     let result = ProbeResult(status: .critical, executedAt: start)
+    let run = StatusRun(status: .critical, since: start - 60, isStartKnown: true)
+    // Neither request waits for the other's answer.
+    try await waitUntil { loads.inputs == [1] && runLoads.inputs == [1] }
     try await loads.answer(0, .success([result]))
+    for _ in 0..<100 { await Task.yield() }
+    #expect(detail.history == .loading)
+    try await runLoads.answer(0, .success([run]))
     await task.value
-    #expect(loads.inputs == [1])
-    #expect(detail.history == .loaded([result]))
+    #expect(detail.history == .loaded([result], [run]))
     detail.select(2)
     #expect(detail.history == .loading)
   }
 
-  @Test func reportsThatTheHistoryFailedToLoad() async throws {
+  @Test(arguments: [true, false])
+  func reportsThatTheHistoryFailedToLoad(resultsFail: Bool) async throws {
     let task = Task { await detail.loadHistory() }
-    try await loads.answer(0, .failure(.httpStatus(500)))
+    try await loads.answer(0, resultsFail ? .failure(.httpStatus(500)) : .success([]))
+    try await runLoads.answer(0, resultsFail ? .success([]) : .failure(.httpStatus(500)))
     await task.value
     #expect(detail.history == .failed("No history: nas.local answered with HTTP status 500"))
   }
@@ -239,18 +250,21 @@ import Testing
     try await waitUntil { loads.inputs.count == 1 }
     detail.select(2)
     try await loads.answer(0, .success([ProbeResult(status: .critical, executedAt: start)]))
+    try await runLoads.answer(0, .success([]))
     await task.value
     #expect(detail.history == .loading)
   }
 
   @Test func dropsAnOlderHistoryOfTheSameProbe() async throws {
     let old = Task { await detail.loadHistory() }
-    try await waitUntil { loads.inputs.count == 1 }
+    try await waitUntil { loads.inputs.count == 1 && runLoads.inputs.count == 1 }
     let new = Task { await detail.loadHistory() }
     try await loads.answer(1, .success([]))
+    try await runLoads.answer(1, .success([]))
     await new.value
-    try await loads.answer(0, .failure(.httpStatus(500)))
+    try await loads.answer(0, .success([]))
+    try await runLoads.answer(0, .failure(.httpStatus(500)))
     await old.value
-    #expect(detail.history == .loaded([]))
+    #expect(detail.history == .loaded([], []))
   }
 }

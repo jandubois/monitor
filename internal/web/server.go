@@ -131,6 +131,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /api/keyword-colors", s.requireAuth(http.HandlerFunc(s.handleSetKeywordColor)))
 	mux.Handle("GET /api/results", s.requireLimitedAuth(http.HandlerFunc(s.handleQueryResults)))
 	mux.Handle("GET /api/results/{config_id}", s.requireLimitedAuth(http.HandlerFunc(s.handleGetResults)))
+	mux.Handle("GET /api/results/{config_id}/changes", s.requireLimitedAuth(http.HandlerFunc(s.handleGetStatusChanges)))
 	mux.Handle("GET /api/notification-channels", s.requireAuth(http.HandlerFunc(s.handleListNotificationChannels)))
 	mux.Handle("POST /api/notification-channels", s.requireAuth(http.HandlerFunc(s.handleCreateNotificationChannel)))
 	mux.Handle("PUT /api/notification-channels/{id}", s.requireAuth(http.HandlerFunc(s.handleUpdateNotificationChannel)))

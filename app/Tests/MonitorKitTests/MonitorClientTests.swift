@@ -93,6 +93,19 @@ final class StubProtocol: URLProtocol {
     #expect(request.url?.absoluteString == "http://nas.local:8080/api/results/1")
   }
 
+  @Test func readsTheStatusRunsOfAProbe() async throws {
+    StubProtocol.answer = .status(200, try fixtureData("changes"))
+    let newest = Date(timeIntervalSince1970: 1_798_356_268)
+    #expect(
+      try await client.statusRuns(probeID: 1, settings) == [
+        StatusRun(status: .critical, since: newest, isStartKnown: true),
+        StatusRun(status: .ok, since: newest - 29 * 86400 - 7200, isStartKnown: false),
+      ])
+    #expect(
+      StubProtocol.requests.first?.url?.absoluteString
+        == "http://nas.local:8080/api/results/1/changes")
+  }
+
   @Test(arguments: [
     (Command.run(probeID: 4), "POST", "probe-configs/4/run", nil),
     (

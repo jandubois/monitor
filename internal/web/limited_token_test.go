@@ -24,6 +24,7 @@ func TestLimitedToken(t *testing.T) {
 		"GET /api/probe-configs/{id}/incidents":      "",
 		"GET /api/results":                           "",
 		"GET /api/results/{config_id}":               "",
+		"GET /api/results/{config_id}/changes":       "",
 		"GET /api/watchers":                          "",
 		"GET /api/watchers/{id}":                     "",
 		"PUT /api/probe-configs/{id}/acknowledge":    `{"status": "critical"}`,

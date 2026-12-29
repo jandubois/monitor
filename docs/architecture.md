@@ -299,6 +299,7 @@ PUT    /api/incidents/{id}/acknowledge # * Acknowledge an incident
 
 GET    /api/results                   # * Query results (?config_id=, ?status=, ?since=)
 GET    /api/results/{config_id}       # * Results for config
+GET    /api/results/{config_id}/changes # * The probe's last five statuses and when each began
 
 GET    /api/notification-channels
 POST   /api/notification-channels
@@ -327,6 +328,8 @@ To acknowledge an alarm, send the probe's `condition_status`, such as `{"status"
 - `recent_statuses`: The statuses of the last 15 results, newest first. They ignore incidents and overdue runs, so the first one can differ from `status`.
 
 The server omits `overdue`, `acknowledged`, and `alarm` when they aren't `true`, and `incidents` when none are open. If the probe doesn't have results yet, it omits `recent_statuses`. In that case it also omits `status` and `condition_status`, unless the probe is overdue.
+
+`GET /api/results/{config_id}/changes` groups consecutive results with the same status and returns the latest five groups, newest first, such as `[{"status": "critical", "since": "2026-01-15T05:45:00Z", "start_known": true}]`. `since` is the time of the group's oldest result. `start_known` is `false` if the server may have deleted older results with that status, so the status may have begun before `since`. Like `recent_statuses`, the groups ignore incidents and overdue runs.
 
 ### Push API (Watchers)
 
