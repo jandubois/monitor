@@ -53,7 +53,6 @@ struct ProbeDetailView: View {
         .padding(.vertical, 3)
         .contentShape(.rect)
       }
-      .keyboardShortcut(.cancelAction)
       .accessibilityLabel("Back to Probes")
       Spacer()
     }

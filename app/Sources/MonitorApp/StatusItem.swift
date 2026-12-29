@@ -43,6 +43,16 @@ import SwiftUI
       guard let self, popover.isShown else { return }
       popover.performClose(nil)
     }
+    // Esc goes from a probe's details back to the list. A keyboard shortcut on the back button
+    // isn't enough. After a click on selectable text, that text has the keyboard focus, and Esc
+    // closes the popover without triggering the shortcut. This handler is never removed either.
+    _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard let self, event.charactersIgnoringModifiers == String(KeyEquivalent.escape.character),
+        event.window == popover.contentViewController?.view.window, detail.probe != nil
+      else { return event }
+      detail.select(nil)
+      return nil
+    }
 
     updates = Task { [weak self, store] in
       for await _ in Observations({ store.state }) { self?.update() }
