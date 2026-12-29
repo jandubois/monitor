@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
 import type { ProbeConfig, ProbeStatus } from '../api/types';
 import { canAcknowledge, isAcknowledged } from '../utils/alarms';
 import { getColorByIndex } from '../utils/keywordColors';
 import { AcknowledgeIncidentButton, IncidentSummary } from './Incident';
+import { ProbeMessage } from './ProbeMessage';
 
 interface ProbeRowProps {
   config: ProbeConfig;
@@ -330,16 +329,7 @@ export function ProbeRow({ config, keywordColors = {}, secondaryLabel, isRunning
       {isExpanded && config.last_message && (
         <div className="px-3 pb-2 ml-6">
           <div className="text-sm text-gray-700 prose prose-sm max-w-none bg-gray-50 rounded p-2">
-            <ReactMarkdown
-              rehypePlugins={[rehypeRaw]}
-              components={{
-                a: ({ href, children }) => (
-                  <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-                ),
-              }}
-            >
-              {config.last_message}
-            </ReactMarkdown>
+            <ProbeMessage message={config.last_message} />
           </div>
         </div>
       )}

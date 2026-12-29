@@ -1,13 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { AcknowledgeIncidentButton, IncidentSummary } from '../components/Incident';
 import { ProbeConfigForm } from '../components/ProbeConfigForm';
 import type { ProbeConfig, ProbeResult } from '../api/types';
+import { ProbeMessage } from '../components/ProbeMessage';
 
 interface ProbeDetailProps {
   config: ProbeConfig;
@@ -234,16 +233,7 @@ export function ProbeDetail({ config: initialConfig, onBack, onConfigUpdated }: 
                   <p className="text-sm font-medium text-gray-700 mb-1">{result.summary}</p>
                 )}
                 <div className="text-sm text-gray-700 prose prose-sm max-w-none">
-                  <ReactMarkdown
-                    rehypePlugins={[rehypeRaw]}
-                    components={{
-                      a: ({ href, children }) => (
-                        <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-                      ),
-                    }}
-                  >
-                    {result.message}
-                  </ReactMarkdown>
+                  <ProbeMessage message={result.message} />
                 </div>
                 <div className="mt-1 text-xs text-gray-400">
                   Duration: {result.duration_ms}ms
