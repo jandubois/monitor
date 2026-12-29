@@ -95,7 +95,7 @@ If you start a watcher by hand, start it again after an upgrade, because it exit
 
 ## Menu Bar App
 
-`app/` is a macOS app that shows the number of alarms and waiting items in the menu bar. Click it to see the list of probes, and click a probe to see its details, acknowledge its alarm, run it, or pause and resume it. The app needs macOS 26. Homebrew installs it on Macs with Apple silicon:
+`app/` is a macOS app that shows the number of alarms and waiting items in the menu bar. Click it to see the list of probes, where you can acknowledge alarms. Click a probe to see its details, acknowledge its incidents, run it, or pause and resume it. Press Esc to go back to the list. The app needs macOS 26. Homebrew installs it on Macs with Apple silicon:
 
 ```bash
 brew install --cask jandubois/tap/monitor-app

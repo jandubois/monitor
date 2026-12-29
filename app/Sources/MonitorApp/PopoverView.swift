@@ -53,7 +53,8 @@ struct PopoverView: View {
       if let list {
         ScrollsIfTooHigh {
           ProbeListView(
-            list: list, preferences: preferences, openProbe: { detail.select($0.id) })
+            list: list, detail: detail, preferences: preferences,
+            openProbe: { detail.select($0.id) })
         }
       }
     }
@@ -71,6 +72,18 @@ struct PopoverView: View {
   }
 
   private var footer: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      // Without current statuses, `content` explains why, so don't show an old note too.
+      if list != nil { CommandNote(detail: detail) }
+      actions
+    }
+    .padding(.horizontal, Theme.margin)
+    .padding(.vertical, 10)
+    .background(Theme.bar)
+    .overlay(alignment: .top) { Hairline() }
+  }
+
+  private var actions: some View {
     HStack(spacing: 8) {
       Button {
         if let url = store.settings?.url { openDashboard(url) }
@@ -107,10 +120,6 @@ struct PopoverView: View {
     }
     .buttonStyle(PanelButtonStyle())
     .menuStyle(.button)
-    .padding(.horizontal, Theme.margin)
-    .padding(.vertical, 10)
-    .background(Theme.bar)
-    .overlay(alignment: .top) { Hairline() }
   }
 }
 

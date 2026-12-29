@@ -79,6 +79,9 @@ struct StatusStrip: View {
 struct PanelButtonStyle: ButtonStyle {
   var isPrimary = false
   var isLarge = false
+  /// Whether the button is in a highlighted row. The highlight has the button's usual color, so
+  /// the button needs a different one there.
+  var isOnHighlight = false
   @Environment(\.isEnabled) private var isEnabled
 
   func makeBody(configuration: Configuration) -> some View {
@@ -88,7 +91,10 @@ struct PanelButtonStyle: ButtonStyle {
       .frame(minWidth: isLarge ? 16 : 14, minHeight: isLarge ? 22 : 16)
       .padding(.horizontal, 9)
       .padding(.vertical, 6)
-      .background(isPrimary ? Theme.primary : Theme.button, in: .rect(cornerRadius: 7))
+      .background(
+        isPrimary ? Theme.primary : isOnHighlight ? Theme.panel : Theme.button,
+        in: .rect(cornerRadius: 7)
+      )
       .contentShape(.rect)
       .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
   }

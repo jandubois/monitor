@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ProbeListView: View {
   let list: ProbeList
+  let detail: ProbeDetail
   let preferences: Preferences
   let openProbe: (Probe) -> Void
 
@@ -11,17 +12,18 @@ struct ProbeListView: View {
       section("Alarms", list.alarms) { probe in
         ReasonRow(
           probe: probe, label: "Alarm, \(statusName(probe)): \(name(probe, with: probe.reason))",
-          open: openProbe)
+          detail: detail, open: openProbe)
       }
       section("Waiting for you", list.attention) { probe in
         ReasonRow(
-          probe: probe, label: "Waiting: \(name(probe, with: probe.reason))", open: openProbe)
+          probe: probe, label: "Waiting: \(name(probe, with: probe.reason))",
+          detail: detail, open: openProbe)
       }
       section("Acknowledged", list.acknowledged) { probe in
         ReasonRow(
           probe: probe,
           label: "Acknowledged, \(statusName(probe)): \(name(probe, with: probe.reason))",
-          open: openProbe)
+          detail: detail, open: openProbe)
       }
       if let title = list.okTitle {
         PanelSection {
@@ -88,11 +90,14 @@ private struct ReasonRow: View {
   let probe: Probe
   /// Names the row for VoiceOver, without its age.
   let label: String
+  let detail: ProbeDetail
   let open: (Probe) -> Void
+  @State private var isHovered = false
 
   var body: some View {
+    let hasButton = probe.canAcknowledge || probe.canUndoAcknowledgement
     let age = probe.lastExecutedAt.map { shortAge(of: $0, now: .now) }
-    RowButton(probe: probe, open: open) {
+    RowButton(probe: probe, isHighlighted: isHovered, open: open) {
       HStack(spacing: 11) {
         VStack(alignment: .leading, spacing: 3) {
           Text(probe.nameWithWatcher).fontWeight(.semibold)
@@ -112,9 +117,21 @@ private struct ReasonRow: View {
       }
       .statusBar(probe.color, isOutlined: probe.isAcknowledged)
       .padding(.vertical, 8)
+      // Leaves room for the button, which is 32 points wide.
+      .padding(.trailing, hasButton ? 32 + 11 : 0)
     }
     .accessibilityLabel(label)
     .accessibilityValue(age.map { "\($0) ago" } ?? "")
+    // The button isn't part of the row's button, so a click on it doesn't open the details.
+    .overlay(alignment: .trailing) {
+      AcknowledgeButton(probe: probe, probeName: probe.nameWithWatcher, detail: detail) {
+        _, symbol in
+        Image(systemName: symbol)
+      }
+      .buttonStyle(PanelButtonStyle(isOnHighlight: isHovered))
+      .padding(.trailing, Theme.margin)
+    }
+    .onHover { isHovered = $0 }
   }
 }
 
@@ -126,9 +143,10 @@ private struct ValueRow: View {
   /// Names the row for VoiceOver.
   let label: String
   let open: (Probe) -> Void
+  @State private var isHovered = false
 
   var body: some View {
-    RowButton(probe: probe, open: open) {
+    RowButton(probe: probe, isHighlighted: isHovered, open: open) {
       HStack(spacing: 11) {
         Text(probe.nameWithWatcher).layoutPriority(1)
         if let value {
@@ -145,14 +163,15 @@ private struct ValueRow: View {
       .padding(.vertical, 5)
     }
     .accessibilityLabel(label)
+    .onHover { isHovered = $0 }
   }
 }
 
 private struct RowButton<Content: View>: View {
   let probe: Probe
+  let isHighlighted: Bool
   let open: (Probe) -> Void
   @ViewBuilder let content: Content
-  @State private var isHovered = false
 
   var body: some View {
     Button {
@@ -160,11 +179,10 @@ private struct RowButton<Content: View>: View {
     } label: {
       content
         .padding(.horizontal, Theme.margin)
-        .background { if isHovered { Theme.button } }
+        .background { if isHighlighted { Theme.button } }
         .contentShape(.rect)
     }
     .buttonStyle(.plain)
-    .onHover { isHovered = $0 }
     .help(probe.tooltip)
   }
 }

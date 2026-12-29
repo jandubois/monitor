@@ -88,6 +88,17 @@ import Testing
     await next.value
   }
 
+  @Test func keepsTheNoteOfACommandFromTheListUntilAProbeIsSelected() async throws {
+    detail.select(nil)
+    let task = Task { await detail.perform(.acknowledge(probeID: 1, status: .critical)) }
+    try await commands.answer(0, .failure(.httpStatus(409)))
+    try await fetches.answer(1, .success([probe(1)]))
+    await task.value
+    #expect(detail.note == "The status has changed. Nothing was acknowledged.")
+    detail.select(1)
+    #expect(detail.note == nil)
+  }
+
   @Test func leavesALostServerToThePopover() async throws {
     let task = Task { await detail.perform(.acknowledge(probeID: 1, status: .critical)) }
     try await commands.answer(0, .failure(.cannotConnect("offline")))

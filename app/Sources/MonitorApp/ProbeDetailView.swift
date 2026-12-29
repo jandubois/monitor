@@ -53,6 +53,7 @@ struct ProbeDetailView: View {
         .padding(.vertical, 3)
         .contentShape(.rect)
       }
+      .keyboardShortcut(.cancelAction)
       .accessibilityLabel("Back to Probes")
       Spacer()
     }
@@ -192,9 +193,7 @@ struct ProbeDetailView: View {
 
   private var footer: some View {
     VStack(alignment: .leading, spacing: 8) {
-      if let note = detail.note {
-        Text(note).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1).help(note)
-      }
+      CommandNote(detail: detail)
       actions
     }
     .padding(.horizontal, Theme.margin)
@@ -205,22 +204,10 @@ struct ProbeDetailView: View {
 
   private var actions: some View {
     HStack(spacing: 8) {
-      if probe.canAcknowledge, let status = probe.conditionStatus {
-        CommandButton(
-          label: "Acknowledge \(status.rawValue) status",
-          command: .acknowledge(probeID: probe.id, status: status), detail: detail
-        ) {
-          actionLabel("Acknowledge", symbol: "checkmark")
-        }
-        .buttonStyle(PanelButtonStyle(isPrimary: true, isLarge: true))
-      } else if probe.canUndoAcknowledgement {
-        CommandButton(
-          label: "Undo acknowledgement", command: .undoAcknowledgement(probeID: probe.id),
-          detail: detail
-        ) {
-          actionLabel("Undo", symbol: "arrow.uturn.backward")
-        }
+      AcknowledgeButton(probe: probe, detail: detail) { title, symbol in
+        actionLabel(title, symbol: symbol)
       }
+      .buttonStyle(PanelButtonStyle(isPrimary: probe.canAcknowledge, isLarge: true))
       // The title changes to "Run now" as soon as a resumed probe is enabled, but the resume
       // command lasts until the new result arrives. So check both commands.
       let isRunning =
@@ -259,24 +246,5 @@ struct ProbeDetailView: View {
       Text(title)
     }
     .frame(maxWidth: .infinity)
-  }
-}
-
-/// Sends a command, and is disabled until the store has the new status.
-private struct CommandButton<Content: View>: View {
-  let label: String
-  let command: Command
-  let detail: ProbeDetail
-  @ViewBuilder let content: Content
-
-  var body: some View {
-    Button {
-      Task { await detail.perform(command) }
-    } label: {
-      content
-    }
-    .disabled(detail.isPerforming(command))
-    .help(label)
-    .accessibilityLabel(label)
   }
 }

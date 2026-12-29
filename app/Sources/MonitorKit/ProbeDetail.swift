@@ -18,7 +18,8 @@ import Observation
   /// Nil if no probe is selected.
   public private(set) var probeID: Int?
   public private(set) var history = History.loading
-  /// The problem with the last command for the selected probe.
+  /// The problem with the last command for the selected probe, or with the last command from the
+  /// list if no probe is selected.
   public private(set) var note: String?
   private var performing: Set<Command> = []
 
