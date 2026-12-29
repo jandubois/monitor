@@ -37,6 +37,14 @@ import MonitorKit
     }
   }
 
+  /// Shows the probe list when the user opens the app again, such as from Spotlight.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+    // macOS may also call this after a click on a notification. If the popover already shows the
+    // probe's details by then, the list must not replace them.
+    statusItem.showListUnlessShown()
+    return false
+  }
+
   @objc private func didWake() {
     store.wake()
   }

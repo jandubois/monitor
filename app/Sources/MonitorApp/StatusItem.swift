@@ -98,6 +98,11 @@ import SwiftUI
     }
   }
 
+  /// Shows the list, or leaves an open popover as it is.
+  func showListUnlessShown() {
+    if !popover.isShown { showPopover(probeID: nil) }
+  }
+
   /// Shows the probe's details, or the list if the id is nil.
   func showPopover(probeID: Int?) {
     guard let button = item?.button else { return }
