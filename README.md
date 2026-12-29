@@ -77,6 +77,8 @@ $ ./probes/disk-space/disk-space --path / --min-free-gb 10
 
 This auto-constructs the callback URL from the system hostname and API port. Use `--callback-url` to override if needed.
 
+When you upgrade `monitor`, for example with `brew upgrade`, the watcher exits, and launchd starts the new version. macOS may ask again whether `monitor` can access your local network. Until you click Allow, the watcher can't reach a server on that network.
+
 **Manual execution:**
 
 ```bash
@@ -88,6 +90,8 @@ This auto-constructs the callback URL from the system hostname and API port. Use
 ```
 
 The `--callback-url` enables direct probe triggering. Without it, triggered runs use polling (slower).
+
+If you start a watcher by hand, start it again after an upgrade, because it exits too.
 
 ## Menu Bar App
 

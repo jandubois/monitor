@@ -84,7 +84,7 @@ var installCmd = &cobra.Command{
 and runs continuously in the background.
 
 The service will be installed to ~/Library/LaunchAgents and will restart
-automatically if it crashes.
+automatically after a crash or an upgrade.
 
 When called without flags on an existing installation, reinstalls using
 the current settings.`,
@@ -164,24 +164,40 @@ func chooseInstallConfig(cmd *cobra.Command, homeDir string) (*installConfig, er
 	}, nil
 }
 
-func installService(homeDir string, cfg *installConfig) error {
+// newPlistData returns the contents of the LaunchAgent plist for cfg.
+func newPlistData(homeDir string, cfg *installConfig) (plistData, error) {
+	// Don't resolve symlinks. Homebrew's bin/monitor links to a file in the
+	// directory of one version, and an upgrade deletes that directory.
 	executable, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("failed to get executable path: %w", err)
+		return plistData{}, fmt.Errorf("failed to get executable path: %w", err)
 	}
-	executable, err = filepath.EvalSymlinks(executable)
+
+	return plistData{
+		Label:       launchAgentLabel,
+		Executable:  executable,
+		Name:        cfg.Name,
+		PushURL:     cfg.PushURL,
+		CallbackURL: cfg.CallbackURL,
+		APIPort:     cfg.APIPort,
+		LogDir:      filepath.Join(homeDir, "Library", "Logs", "monitor"),
+		Probes:      cfg.Probes,
+	}, nil
+}
+
+func installService(homeDir string, cfg *installConfig) error {
+	data, err := newPlistData(homeDir, cfg)
 	if err != nil {
-		return fmt.Errorf("failed to resolve executable path: %w", err)
+		return err
 	}
 
 	launchAgentsDir := filepath.Join(homeDir, "Library", "LaunchAgents")
-	logDir := filepath.Join(homeDir, "Library", "Logs", "monitor")
 	plistPath := filepath.Join(launchAgentsDir, launchAgentLabel+".plist")
 
 	if err := os.MkdirAll(launchAgentsDir, 0755); err != nil {
 		return fmt.Errorf("failed to create LaunchAgents directory: %w", err)
 	}
-	if err := os.MkdirAll(logDir, 0755); err != nil {
+	if err := os.MkdirAll(data.LogDir, 0755); err != nil {
 		return fmt.Errorf("failed to create log directory: %w", err)
 	}
 
@@ -189,16 +205,7 @@ func installService(homeDir string, cfg *installConfig) error {
 	removeLaunchAgent(homeDir, legacyLaunchAgentLabel)
 	removeLaunchAgent(homeDir, launchAgentLabel)
 
-	if err := writePlist(plistPath, plistData{
-		Label:       launchAgentLabel,
-		Executable:  executable,
-		Name:        cfg.Name,
-		PushURL:     cfg.PushURL,
-		CallbackURL: cfg.CallbackURL,
-		APIPort:     cfg.APIPort,
-		LogDir:      logDir,
-		Probes:      cfg.Probes,
-	}); err != nil {
+	if err := writePlist(plistPath, data); err != nil {
 		return err
 	}
 
@@ -207,7 +214,7 @@ func installService(homeDir string, cfg *installConfig) error {
 	}
 
 	fmt.Printf("Installed and started %s\n", launchAgentLabel)
-	fmt.Printf("Logs: %s/monitor.log\n", logDir)
+	fmt.Printf("Logs: %s/monitor.log\n", data.LogDir)
 	fmt.Printf("Plist: %s\n", plistPath)
 	return nil
 }

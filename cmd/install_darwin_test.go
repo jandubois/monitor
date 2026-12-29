@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -49,6 +51,40 @@ func TestReadInstalledConfig(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// TestNewPlistDataKeepsSymlink runs itself through a symlink, because
+// newPlistData returns the path of the running program.
+func TestNewPlistDataKeepsSymlink(t *testing.T) {
+	if want := os.Getenv("WANT_EXECUTABLE"); want != "" {
+		data, err := newPlistData("", &installConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data.Executable != want {
+			t.Errorf("got %s, want %s", data.Executable, want)
+		}
+		return
+	}
+
+	target, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	link := filepath.Join(dir, "monitor")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WANT_EXECUTABLE", link)
+
+	for _, path := range []string{link, "./monitor"} {
+		cmd := exec.Command(path, "-test.run=^"+t.Name()+"$")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("started as %s: %v\n%s", path, err, out)
+		}
 	}
 }
 
