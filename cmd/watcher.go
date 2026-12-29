@@ -77,6 +77,24 @@ func runWatcher(cmd *cobra.Command, args []string) error {
 		}
 	}()
 
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("get home directory: %w", err)
+	}
+	rotate := func() {
+		if err := rotateLog(launchAgentLogPath(homeDir), os.Stderr, maxLogSize); err != nil {
+			slog.Error("failed to rotate log", "error", err)
+		}
+	}
+	// Finish the first check before the watcher logs its startup, because lines
+	// written during a rotation can get lost.
+	rotate()
+	go func() {
+		for range time.Tick(time.Hour) {
+			rotate()
+		}
+	}()
+
 	name, _ := cmd.Flags().GetString("name")
 	pushURL, _ := cmd.Flags().GetString("push-url")
 	callbackURL, _ := cmd.Flags().GetString("callback-url")

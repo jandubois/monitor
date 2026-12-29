@@ -62,11 +62,17 @@ func (e *Executor) Execute(ctx context.Context, cfg *ProbeConfig) error {
 	result, duration := e.runProbe(ctx, cfg)
 	executedAt := time.Now()
 
+	// Log only a summary. The message can be long, and the web service stores all
+	// of it.
+	summary := result.Summary
+	if summary == "" {
+		summary, _, _ = strings.Cut(result.Message, "\n")
+	}
 	slog.Info("probe executed",
 		"name", cfg.Name,
 		"status", result.Status,
 		"duration_ms", duration.Milliseconds(),
-		"message", result.Message,
+		"summary", summary,
 	)
 
 	e.mu.Lock()

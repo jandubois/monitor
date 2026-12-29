@@ -50,9 +50,9 @@ var launchAgentPlist = `<?xml version="1.0" encoding="UTF-8"?>
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>{{html .LogDir}}/monitor.log</string>
+    <string>{{html .LogPath}}</string>
     <key>StandardErrorPath</key>
-    <string>{{html .LogDir}}/monitor.log</string>
+    <string>{{html .LogPath}}</string>
 </dict>
 </plist>
 `
@@ -64,7 +64,7 @@ type plistData struct {
 	PushURL     string
 	CallbackURL string
 	APIPort     int
-	LogDir      string
+	LogPath     string
 	Probes      []string
 }
 
@@ -164,6 +164,11 @@ func chooseInstallConfig(cmd *cobra.Command, homeDir string) (*installConfig, er
 	}, nil
 }
 
+// launchAgentLogPath returns the file that receives the LaunchAgent's output.
+func launchAgentLogPath(homeDir string) string {
+	return filepath.Join(homeDir, "Library", "Logs", "monitor", "monitor.log")
+}
+
 // newPlistData returns the contents of the LaunchAgent plist for cfg.
 func newPlistData(homeDir string, cfg *installConfig) (plistData, error) {
 	// Don't resolve symlinks. Homebrew's bin/monitor links to a file in the
@@ -180,7 +185,7 @@ func newPlistData(homeDir string, cfg *installConfig) (plistData, error) {
 		PushURL:     cfg.PushURL,
 		CallbackURL: cfg.CallbackURL,
 		APIPort:     cfg.APIPort,
-		LogDir:      filepath.Join(homeDir, "Library", "Logs", "monitor"),
+		LogPath:     launchAgentLogPath(homeDir),
 		Probes:      cfg.Probes,
 	}, nil
 }
@@ -197,7 +202,7 @@ func installService(homeDir string, cfg *installConfig) error {
 	if err := os.MkdirAll(launchAgentsDir, 0755); err != nil {
 		return fmt.Errorf("failed to create LaunchAgents directory: %w", err)
 	}
-	if err := os.MkdirAll(data.LogDir, 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(data.LogPath), 0755); err != nil {
 		return fmt.Errorf("failed to create log directory: %w", err)
 	}
 
@@ -214,7 +219,7 @@ func installService(homeDir string, cfg *installConfig) error {
 	}
 
 	fmt.Printf("Installed and started %s\n", launchAgentLabel)
-	fmt.Printf("Logs: %s/monitor.log\n", data.LogDir)
+	fmt.Printf("Logs: %s\n", data.LogPath)
 	fmt.Printf("Plist: %s\n", plistPath)
 	return nil
 }

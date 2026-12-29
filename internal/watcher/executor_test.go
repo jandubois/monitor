@@ -1,8 +1,10 @@
 package watcher
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -144,5 +146,28 @@ func TestExecutorSendsIncidents(t *testing.T) {
 	}
 	if got := string(request.Incidents); got != incidents {
 		t.Errorf("expected incidents %s, got %q", incidents, got)
+	}
+}
+
+func TestExecutorLogsOneLine(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+
+	for output, want := range map[string]string{
+		`{"summary":"short","message":"first\nsecond"}`: "summary=short\n",
+		`{"message":"first\nsecond"}`:                   "summary=first\n",
+	} {
+		path := filepath.Join(t.TempDir(), "probe")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\ncat <<'EOF'\n"+output+"\nEOF\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		logged.Reset()
+		if err := NewExecutor(1, "").Execute(context.Background(), &ProbeConfig{Name: "probe", ExecutablePath: path}); err != nil {
+			t.Fatal(err)
+		}
+		if got := logged.String(); !strings.HasSuffix(got, want) {
+			t.Errorf("%s: got log %q, want it to end with %q", output, got, want)
+		}
 	}
 }
