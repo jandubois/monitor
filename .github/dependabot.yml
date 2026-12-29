@@ -12,6 +12,10 @@ updates:
   directory: /tools
   schedule:
     interval: weekly
+- package-ecosystem: swift
+  directory: /app
+  schedule:
+    interval: weekly
 - package-ecosystem: npm
   directory: /web/frontend
   schedule:

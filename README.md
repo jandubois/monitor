@@ -113,7 +113,7 @@ If several Macs share this folder, quit the app on all of them before you instal
 
 The app keeps its token in the keychain. After an update, macOS asks for the keychain password, because it treats the new build as a different app; choose Always Allow.
 
-Enter the server's URL and its [limited token](docs/architecture.md#authentication) in the app's settings.
+Enter the server's URL and its [limited token](docs/architecture.md#authentication) in the app's settings. There you can also record a keyboard shortcut that opens the list of probes from any app, and closes it again.
 
 The app sends a macOS notification when an alarm starts, gets worse or ends, and for each new incident. Click the notification to see the probe's details. macOS asks whether to allow notifications after the app first connects to the server.
 

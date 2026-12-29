@@ -1,7 +1,13 @@
 import AppKit
+import KeyboardShortcuts
 import MonitorKit
 import Observation
 import SwiftUI
+
+extension KeyboardShortcuts.Name {
+  /// The name is part of the UserDefaults key, so changing it would lose the user's shortcut.
+  static let togglePopover = Self("togglePopover")
+}
 
 /// The menu bar item and its popover.
 @MainActor final class StatusItem: NSObject {
@@ -65,6 +71,7 @@ import SwiftUI
         timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
         characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)
     }
+    KeyboardShortcuts.onKeyDown(for: .togglePopover) { [weak self] in self?.togglePopover() }
 
     updates = Task { [weak self, store] in
       for await _ in Observations({ store.state }) { self?.update() }

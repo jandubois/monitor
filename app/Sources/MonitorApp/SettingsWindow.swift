@@ -1,4 +1,5 @@
 import AppKit
+import KeyboardShortcuts
 import MonitorKit
 import SwiftUI
 
@@ -17,7 +18,7 @@ import SwiftUI
       let view = SettingsView(
         url: preferences.serverURL, token: store.settings?.token ?? "",
         save: { [weak self] settings throws(SettingsProblem) in try self?.save(settings) })
-      let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+      let window = FocusKeepingWindow(contentViewController: NSHostingController(rootView: view))
       window.title = "Monitor Settings"
       window.styleMask = [.titled, .closable]
       window.isReleasedWhenClosed = false
@@ -32,6 +33,39 @@ import SwiftUI
     try preferences.save(settings)
     store.configure(.success(settings))
     window?.close()
+  }
+}
+
+/// Gives a text field the keyboard focus back when the user returns to the window.
+///
+/// The recorder from KeyboardShortcuts clears the window's focus when the window stops being the key
+/// window, even if another field has the focus. Without this class, Cmd-V would do nothing after the
+/// user has copied the token in another app.
+private final class FocusKeepingWindow: NSWindow {
+  private var lastFocus: (field: NSTextField, selection: NSRange)?
+
+  override func resignKey() {
+    // The field with the focus is the delegate of the text view that edits it. Leave out the
+    // recorder, because it starts to record when it gets the focus.
+    if let editor = firstResponder as? NSTextView, let field = editor.delegate as? NSTextField,
+      !(field is KeyboardShortcuts.RecorderCocoa)
+    {
+      lastFocus = (field, editor.selectedRange())
+    } else {
+      lastFocus = nil
+    }
+    super.resignKey()
+  }
+
+  override func becomeKey() {
+    super.becomeKey()
+    // The recorder clears the focus in a task, which may not have run yet. Restoring the focus in a
+    // later task also lets a click on another field go first.
+    Task {
+      guard let lastFocus, firstResponder === self else { return }
+      makeFirstResponder(lastFocus.field)
+      lastFocus.field.currentEditor()?.selectedRange = lastFocus.selection
+    }
   }
 }
 
@@ -67,6 +101,10 @@ struct SettingsView: View {
         Spacer()
         Button("Save", action: submit).keyboardShortcut(.defaultAction)
       }
+      Divider()
+      // The recorder stores the shortcut itself, so it takes effect without Save.
+      KeyboardShortcuts.Recorder("Open or close Monitor:", name: .togglePopover)
+        .accessibilityLabel("Keyboard shortcut to open or close Monitor")
     }
     .padding(20)
     .frame(width: 420)

@@ -57,6 +57,10 @@ APP_VERSION ?= 0.0.0
 APP_BUILD_NUMBER = $(shell git rev-list --count HEAD 2>/dev/null || echo 0)
 APP_INSTALL_DIR ?= $(HOME)/Applications
 APP_ARCHIVE = build/monitor-app-darwin-arm64.zip
+# With the build system "native", the default in Swift 6.3, SwiftPM generates code
+# that doesn't look for resource bundles in Contents/Resources.
+APP_BUILD = swift build --package-path app --configuration release --build-system swiftbuild
+APP_BUILD_DIR = $$($(APP_BUILD) --show-bin-path)
 LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 # Replacing the bundle under a running app would leave the old code running.
@@ -73,15 +77,25 @@ endef
 
 # Build the menu bar app. archive-app uses app-bundle, which skips the check for
 # a running app, because it doesn't replace an app that could be running.
+#
+# Without the KeyboardShortcuts library's resource bundle in Contents/Resources,
+# the app starts, but crashes when it opens its settings. The library's license
+# requires the app to include the license text.
 app: app-not-running
 app app-bundle:
-	swift build --package-path app --configuration release --product MonitorApp
+	$(APP_BUILD) --product MonitorApp
+	@# SwiftPM's code that looks in Contents/Resources includes this string. The
+	@# code from the "native" build system doesn't.
+	@grep -q "unable to find bundle named KeyboardShortcuts_KeyboardShortcuts" "$(APP_BUILD_DIR)/MonitorApp" || \
+		{ echo "MonitorApp doesn't look for the KeyboardShortcuts resource bundle in Contents/Resources, so it would crash when it opens its settings" >&2; exit 1; }
 	rm -rf "$(APP)"
-	mkdir -p "$(APP)/Contents/MacOS"
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	sed -e 's/@BUNDLE_ID@/$(APP_BUNDLE_ID)/g' -e 's/@BUNDLE_NAME@/$(APP_BUNDLE_NAME)/g' \
 		-e 's/@VERSION@/$(APP_VERSION)/g' -e 's/@BUILD_NUMBER@/$(APP_BUILD_NUMBER)/g' \
 		app/Info.plist.in > "$(APP)/Contents/Info.plist"
-	cp "$$(swift build --package-path app --configuration release --show-bin-path)/MonitorApp" "$(APP)/Contents/MacOS/"
+	cp "$(APP_BUILD_DIR)/MonitorApp" "$(APP)/Contents/MacOS/"
+	cp -R "$(APP_BUILD_DIR)/KeyboardShortcuts_KeyboardShortcuts.bundle" "$(APP)/Contents/Resources/"
+	cp app/.build/checkouts/KeyboardShortcuts/license "$(APP)/Contents/Resources/KeyboardShortcuts-LICENSE.txt"
 	codesign --force --sign "$(CODESIGN_IDENTITY)" "$(APP)"
 	codesign --verify --deep --strict "$(APP)"
 
