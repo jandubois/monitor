@@ -53,6 +53,18 @@ import SwiftUI
       detail.select(nil)
       return nil
     }
+    // A focused SwiftUI button reacts to Space, but not to Return or Enter. So send the popover a
+    // Space instead of either key. Holding the key down must not press the button repeatedly.
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+      guard let self, ["\r", "\u{3}"].contains(event.charactersIgnoringModifiers),
+        event.window == popover.contentViewController?.view.window
+      else { return event }
+      if event.type == .keyDown, event.isARepeat { return nil }
+      return NSEvent.keyEvent(
+        with: event.type, location: event.locationInWindow, modifierFlags: event.modifierFlags,
+        timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+        characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)
+    }
 
     updates = Task { [weak self, store] in
       for await _ in Observations({ store.state }) { self?.update() }
@@ -117,5 +129,7 @@ import SwiftUI
     // `isShown` stays true until the popover has closed.
     popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     content.view.window?.makeKey()
+    // With "Keyboard navigation" on in System Settings, `show` focuses the first control.
+    content.view.window?.makeFirstResponder(nil)
   }
 }

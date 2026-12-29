@@ -65,9 +65,15 @@ struct ProbeListView: View {
           .imageScale(.small)
         Spacer(minLength: 0)
       }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 2)
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
+    .focusRing()
+    // Keeps the title aligned with the other sections' titles.
+    .padding(.horizontal, -8)
+    .padding(.vertical, -2)
     .accessibilityLabel(title)
     .accessibilityValue(preferences.isOKFolded ? "collapsed" : "expanded")
   }
@@ -183,6 +189,7 @@ private struct RowButton<Content: View>: View {
         .contentShape(.rect)
     }
     .buttonStyle(.plain)
+    .focusRing()
     .help(probe.tooltip)
   }
 }

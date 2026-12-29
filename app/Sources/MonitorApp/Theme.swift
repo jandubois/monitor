@@ -76,15 +76,28 @@ struct StatusStrip: View {
   }
 }
 
-struct PanelButtonStyle: ButtonStyle {
+/// Not a `ButtonStyle`, because that can't tell whether the button has the keyboard focus.
+struct PanelButtonStyle: PrimitiveButtonStyle {
   var isPrimary = false
   var isLarge = false
   /// Whether the button is in a highlighted row. The highlight has the button's usual color, so
   /// the button needs a different one there.
   var isOnHighlight = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    Button(configuration)
+      .buttonStyle(PanelButtonLook(style: self))
+      .focusRing(cornerRadius: 7)
+  }
+}
+
+/// The look of a panel button, without the focus ring.
+struct PanelButtonLook: ButtonStyle {
+  var style = PanelButtonStyle()
   @Environment(\.isEnabled) private var isEnabled
 
   func makeBody(configuration: Configuration) -> some View {
+    let (isPrimary, isLarge) = (style.isPrimary, style.isLarge)
     configuration.label
       .font(.system(size: isLarge ? 13 : 12, weight: isPrimary || isLarge ? .semibold : .medium))
       .foregroundStyle(isPrimary ? Theme.panel : Theme.primary)
@@ -92,11 +105,34 @@ struct PanelButtonStyle: ButtonStyle {
       .padding(.horizontal, 9)
       .padding(.vertical, 6)
       .background(
-        isPrimary ? Theme.primary : isOnHighlight ? Theme.panel : Theme.button,
+        isPrimary ? Theme.primary : style.isOnHighlight ? Theme.panel : Theme.button,
         in: .rect(cornerRadius: 7)
       )
       .contentShape(.rect)
       .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
+  }
+}
+
+private struct FocusRing: ViewModifier {
+  let cornerRadius: CGFloat
+  @FocusState private var isFocused: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .focused($isFocused)
+      .focusEffectDisabled()
+      .overlay {
+        if isFocused {
+          let shape = RoundedRectangle(cornerRadius: cornerRadius)
+          // The system's color is translucent. It needs the panel's color behind it to stand out
+          // from a primary button.
+          shape.strokeBorder(Theme.panel, lineWidth: 3)
+            .overlay {
+              shape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+            }
+            .allowsHitTesting(false)
+        }
+      }
   }
 }
 
@@ -117,6 +153,12 @@ extension Probe {
 }
 
 extension View {
+  /// Draws a ring just inside the control's edges while the control has the keyboard focus. The
+  /// system's ring is outside the control, where the popover's edges can cut it off.
+  func focusRing(cornerRadius: CGFloat = 5) -> some View {
+    modifier(FocusRing(cornerRadius: cornerRadius))
+  }
+
   /// Adds a colored bar at the leading side of the view. The bar is as high as the view unless a
   /// height is given.
   func statusBar(_ color: Color, isOutlined: Bool = false, height: CGFloat? = nil) -> some View {

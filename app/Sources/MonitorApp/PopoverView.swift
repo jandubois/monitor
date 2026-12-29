@@ -113,8 +113,11 @@ struct PopoverView: View {
       } label: {
         Image(systemName: "ellipsis.circle")
       }
+      // A menu ignores a custom `PrimitiveButtonStyle` such as `PanelButtonStyle`.
+      .buttonStyle(PanelButtonLook())
       .menuIndicator(.hidden)
       .fixedSize()
+      .focusRing(cornerRadius: 7)
       .help("Settings and Quit")
       .accessibilityLabel("Settings and Quit menu")
     }

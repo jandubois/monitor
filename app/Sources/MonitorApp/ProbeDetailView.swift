@@ -52,6 +52,7 @@ struct ProbeDetailView: View {
         .padding(.vertical, 3)
         .contentShape(.rect)
       }
+      .focusRing()
       .accessibilityLabel("Back to Probes")
       Spacer()
     }
@@ -119,6 +120,7 @@ struct ProbeDetailView: View {
           Image(systemName: "arrow.up.right").padding(4).contentShape(.rect)
         }
         .foregroundStyle(Theme.secondary)
+        .focusRing()
         .accessibilityLabel("Open \(incident.summary)")
       }
       CommandButton(
