@@ -17,6 +17,13 @@ extension KeyboardShortcuts.Name {
   private let notifier: Notifier
   private let openSettings: () -> Void
   private let popover = NSPopover()
+  /// `popover.isShown` stays true until the closing animation ends, so it can't tell a closing
+  /// popover from an open one. This stays true after the popover has closed, until `showPopover`.
+  private var isClosing = false
+  /// Whether `show` was called while the popover was closing. The popover then opens only after the
+  /// closing animation.
+  private var isShowDelayed = false
+  private var isMenuOpen = false
   private var item: NSStatusItem?
   private var updates: Task<Void, Never>?
 
@@ -37,6 +44,7 @@ extension KeyboardShortcuts.Name {
     item.button?.action = #selector(togglePopover)
     item.button?.imagePosition = .imageLeading
     self.item = item
+    popover.delegate = self
     popover.behavior = .transient
     // Extends the view's background into the arrow, which is glass otherwise.
     popover.hasFullSizeContent = true
@@ -71,7 +79,17 @@ extension KeyboardShortcuts.Name {
         timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
         characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)
     }
-    KeyboardShortcuts.onKeyDown(for: .togglePopover) { [weak self] in self?.togglePopover() }
+    KeyboardShortcuts.onKeyDown(for: .togglePopover) { [weak self] in
+      guard let self else { return }
+      // While a menu is open, KeyboardShortcuts can call this several times for one key press. A
+      // closing popover counts as open then, so that the repeated calls don't open it again.
+      toggle(isOpen: popover.isShown && (!isClosing || isMenuOpen))
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(menuDidOpen), name: NSMenu.didBeginTrackingNotification, object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(menuDidClose), name: NSMenu.didEndTrackingNotification, object: nil)
 
     updates = Task { [weak self, store] in
       for await _ in Observations({ store.state }) { self?.update() }
@@ -86,6 +104,14 @@ extension KeyboardShortcuts.Name {
     Task { @MainActor in update() }
   }
 
+  @objc private func menuDidOpen() {
+    isMenuOpen = true
+  }
+
+  @objc private func menuDidClose() {
+    isMenuOpen = false
+  }
+
   private func update() {
     guard let button = item?.button else { return }
     let title = MenuBarTitle(state: store.state)
@@ -97,8 +123,14 @@ extension KeyboardShortcuts.Name {
     button.toolTip = label
   }
 
+  /// Called on a click on the menu bar item. A closing popover counts as open, in case the same click
+  /// has already started to close it. Otherwise the click would open it again.
   @objc private func togglePopover() {
-    if popover.isShown {
+    toggle(isOpen: popover.isShown)
+  }
+
+  private func toggle(isOpen: Bool) {
+    if isOpen {
       popover.performClose(nil)
     } else {
       showPopover(probeID: nil)
@@ -107,7 +139,7 @@ extension KeyboardShortcuts.Name {
 
   /// Shows the list, or leaves an open popover as it is.
   func showListUnlessShown() {
-    if !popover.isShown { showPopover(probeID: nil) }
+    if !popover.isShown || isClosing { showPopover(probeID: nil) }
   }
 
   /// Shows the probe's details, or the list if the id is nil.
@@ -137,11 +169,36 @@ extension KeyboardShortcuts.Name {
     popover.contentViewController = content
     // Only an active app's popover gets key presses.
     NSApp.activate()
+    if popover.isShown && isClosing { isShowDelayed = true }
+    isClosing = false
     // Call this even if `isShown` is true. A click on a notification can close an open popover, and
     // `isShown` stays true until the popover has closed.
     popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-    content.view.window?.makeKey()
+    makePopoverKey()
+  }
+
+  private func makePopoverKey() {
+    let window = popover.contentViewController?.view.window
+    window?.makeKey()
     // With "Keyboard navigation" on in System Settings, `show` focuses the first control.
-    content.view.window?.makeFirstResponder(nil)
+    window?.makeFirstResponder(nil)
+  }
+}
+
+extension StatusItem: NSPopoverDelegate {
+  func popoverWillClose(_ notification: Notification) {
+    isClosing = true
+  }
+
+  func popoverWillShow(_ notification: Notification) {
+    guard isShowDelayed else { return }
+    isShowDelayed = false
+    // `showPopover` has already called `makePopoverKey`, but that was before the popover opened. So
+    // call it again. `popoverDidShow` would be too late. It comes after the opening animation, and
+    // the user may have pressed Tab by then, so `makePopoverKey` would take the focus away again.
+    //
+    // With "Keyboard navigation" on, the popover focuses its first control after this method
+    // returns, so wait for that.
+    Task { makePopoverKey() }
   }
 }
